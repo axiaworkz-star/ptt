@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PTT</string>
+    <string name="title_activity_main">PTT</string>
+    <string name="package_name">com.ptt.app</string>
+    <string name="custom_url_scheme">com.ptt.app</string>
+</resources>

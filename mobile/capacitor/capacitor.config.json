@@ -1,0 +1,5 @@
+{
+  "appId": "com.ptt.app",
+  "appName": "PTT",
+  "webDir": "../../frontend/dist"
+}

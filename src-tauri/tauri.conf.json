@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/tauri.conf.json",
+  "identifier": "com.ptt.app",
+  "version": "0.0.1",
+  "productName": "PTT",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "width": 1280,
+        "height": 800,
+        "min-width": 900,
+        "min-height": 600,
+        "center": true,
+        "resizable": true,
+        "maximizable": true
+      }
+    ]
+  },
+  "build": {
+    "frontendDist": "../frontend/dist",
+    "devUrl": "http://localhost:5173"
+  }
+}

@@ -1,0 +1,44 @@
+# Rust
+target/
+# Cargo.lock is tracked (reproducible builds for server/desktop)
+
+# Node / frontend
+node_modules/
+dist/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+
+# Capacitor / Android (generated project is committed; only artifacts are ignored)
+# Actual platform paths live under mobile/capacitor/.
+mobile/capacitor/android/.gradle/
+mobile/capacitor/android/build/
+mobile/capacitor/android/app/build/
+mobile/capacitor/android/.idea/
+mobile/capacitor/android/local.properties
+mobile/capacitor/ios/
+mobile/capacitor/ios/**.xcworkspace
+mobile/capacitor/ios/**/Pods/
+mobile/capacitor/ios/**/Podfile.lock
+
+# Gradle
+.gradle/
+
+# Capacitor metadata
+.capacitor/
+
+# Agent / tooling state (local only)
+.omo/
+.codegraph/
+
+# OS / editor / secrets
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+.env
+.env.*
+PLAN.md
+AGENTS.md
+README.md
