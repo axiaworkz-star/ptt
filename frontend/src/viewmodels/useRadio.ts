@@ -1,44 +1,246 @@
 /**
  * Radio ViewModel (per AGENTS.md MVVM: ViewModel layer).
  *
- * Owns: connection state, PTT (transmitting) flag, active channel,
- * channel membership. Talks to the Tauri IPC layer (desktop) or the
- * browser API (mobile/Capacitor) via `lib/`.
- *
- * Phase 0 stub — real state management (Zustand) in Phase 1–2.
+ * Owns connection / PTT / latency state and wires the audio + transport
+ * infrastructure together. No JSX here; the View consumes `useRadio()`.
+ * The Zustand store is module-scoped and no browser API is touched at import
+ * time, so this file is safe to load in Node tests and during SSR.
  */
-import { useCallback, useState } from 'react';
+import { create } from 'zustand';
+import type { ConnectionState } from '../models/radio';
+import { createCapture, stopCapture } from '../lib/audio/capture';
+import { getAudioContext, resumeAudioContext } from '../lib/audio/context';
+import { createPttGate } from '../lib/audio/ptt-gate';
+import type { PttGate } from '../lib/audio/ptt-gate';
+import { createPlayback } from '../lib/audio/playback';
+import type { Playback } from '../lib/audio/playback';
+import {
+  playChirp,
+  playDisconnect,
+  playPressClick,
+  playReleaseClick,
+} from '../lib/audio/sounds';
+import { createLocalSignaling } from '../lib/transport/local-signaling';
+import { createWebRTCEngine } from '../lib/transport/webrtc-engine';
+import type { Transport } from '../lib/transport/types';
 
-export interface RadioState {
-  connected: boolean;
-  transmitting: boolean;
-  activeChannelId: string | null;
+export interface RadioViewModel {
+  readonly connection: ConnectionState;
+  readonly transmitting: boolean;
+  readonly latencyMs: number | null;
+  readonly channelId: string | null;
+  readonly error: string | null;
+  readonly isSupported: boolean;
+  connect(channelId: string): Promise<void>;
+  disconnect(): void;
+  press(): void;
+  release(): void;
 }
 
-export function useRadio() {
-  const [state, setState] = useState<RadioState>({
-    connected: false,
+interface Session {
+  captureStream: MediaStream | null;
+  gate: PttGate | null;
+  playback: Playback | null;
+  engine: Transport | null;
+  unsubscribeRemote: (() => void) | null;
+  unsubscribeState: (() => void) | null;
+  latencyTimer: ReturnType<typeof setInterval> | null;
+  chirped: boolean;
+  audioReady: boolean;
+}
+
+const session: Session = {
+  captureStream: null,
+  gate: null,
+  playback: null,
+  engine: null,
+  unsubscribeRemote: null,
+  unsubscribeState: null,
+  latencyTimer: null,
+  chirped: false,
+  audioReady: false,
+};
+
+function detectSupport(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.RTCPeerConnection === 'function' &&
+    typeof window.AudioContext === 'function' &&
+    typeof window.BroadcastChannel === 'function' &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function'
+  );
+}
+
+function createPeerId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `peer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function teardown(): void {
+  if (session.latencyTimer !== null) {
+    clearInterval(session.latencyTimer);
+    session.latencyTimer = null;
+  }
+  session.unsubscribeRemote?.();
+  session.unsubscribeState?.();
+  session.unsubscribeRemote = null;
+  session.unsubscribeState = null;
+  session.engine?.disconnect();
+  session.engine = null;
+  session.playback?.dispose();
+  session.playback = null;
+  if (session.captureStream !== null) {
+    stopCapture(session.captureStream);
+    session.captureStream = null;
+  }
+  session.gate?.dispose();
+  session.gate = null;
+  session.chirped = false;
+}
+
+const connect = async (channelId: string): Promise<void> => {
+  if (!detectSupport()) {
+    useRadioStore.setState({
+      connection: 'error',
+      error: 'This browser does not support the PTT audio stack.',
+    });
+    return;
+  }
+  teardown();
+  useRadioStore.setState({
+    connection: 'connecting',
     transmitting: false,
-    activeChannelId: null,
+    latencyMs: null,
+    channelId,
+    error: null,
   });
 
-  const setTransmitting = useCallback(
-    (transmitting: boolean) =>
-      setState((s) => ({ ...s, transmitting })),
-    [],
-  );
+  try {
+    await resumeAudioContext();
+    session.audioReady = true;
+    const ctx = getAudioContext();
+    const capture = await createCapture();
+    const gate = createPttGate(ctx, capture.source);
+    const peerId = createPeerId();
+    const signaling = createLocalSignaling(channelId, peerId);
+    const engine = createWebRTCEngine(peerId, signaling);
 
-  const setConnected = useCallback(
-    (connected: boolean) =>
-      setState((s) => ({ ...s, connected })),
-    [],
-  );
+    session.captureStream = capture.stream;
+    session.gate = gate;
+    session.engine = engine;
+    session.playback = createPlayback(ctx);
 
-  const setActiveChannel = useCallback(
-    (activeChannelId: string | null) =>
-      setState((s) => ({ ...s, activeChannelId })),
-    [],
-  );
+    session.unsubscribeRemote = engine.onRemoteStream((stream) => {
+      if (stream === null) {
+        session.playback?.detach();
+        return;
+      }
+      session.playback?.attach(stream);
+      if (!session.chirped) {
+        session.chirped = true;
+        playChirp(ctx);
+      }
+    });
+    session.unsubscribeState = engine.onStateChange((next) => {
+      useRadioStore.setState({ connection: next });
+    });
 
-  return { state, setTransmitting, setConnected, setActiveChannel };
+    await engine.connect(channelId, gate.stream);
+    session.latencyTimer = setInterval(() => {
+      useRadioStore.setState({
+        latencyMs: session.engine?.getLatencyMs() ?? null,
+      });
+    }, 1000);
+  } catch (cause) {
+    const message =
+      cause instanceof Error ? cause.message : 'Unable to connect to the channel.';
+    teardown();
+    useRadioStore.setState({
+      connection: 'error',
+      error: message,
+      channelId: null,
+      transmitting: false,
+      latencyMs: null,
+    });
+  }
+};
+
+const disconnect = (): void => {
+  const hadSession = session.engine !== null;
+  teardown();
+  if (hadSession && session.audioReady) {
+    playDisconnect(getAudioContext());
+  }
+  useRadioStore.setState({
+    connection: 'idle',
+    transmitting: false,
+    latencyMs: null,
+    channelId: null,
+    error: null,
+  });
+};
+
+const press = (): void => {
+  const { connection, transmitting } = useRadioStore.getState();
+  if (connection !== 'connected' || transmitting) {
+    return;
+  }
+  useRadioStore.setState({ transmitting: true });
+  void resumeAudioContext()
+    .then(() => {
+      if (!useRadioStore.getState().transmitting) {
+        return;
+      }
+      session.gate?.setTransmitting(true);
+      playPressClick(getAudioContext());
+    })
+    .catch((cause: unknown) => {
+      const message =
+        cause instanceof Error ? cause.message : 'Audio resume failed.';
+      useRadioStore.setState({
+        connection: 'error',
+        error: message,
+        transmitting: false,
+      });
+    });
+};
+
+const release = (): void => {
+  const { transmitting } = useRadioStore.getState();
+  if (!transmitting) {
+    return;
+  }
+  useRadioStore.setState({ transmitting: false });
+  session.gate?.setTransmitting(false);
+  if (session.audioReady) {
+    playReleaseClick(getAudioContext());
+  }
+};
+
+export const useRadioStore = create<RadioViewModel>()(() => ({
+  connection: 'idle',
+  transmitting: false,
+  latencyMs: null,
+  channelId: null,
+  error: null,
+  isSupported: detectSupport(),
+  connect,
+  disconnect,
+  press,
+  release,
+}));
+
+export const selectConnection = (state: RadioViewModel): ConnectionState =>
+  state.connection;
+export const selectTransmitting = (state: RadioViewModel): boolean =>
+  state.transmitting;
+export const selectLatencyMs = (state: RadioViewModel): number | null =>
+  state.latencyMs;
+
+/** Public hook consumed by the View layer. */
+export function useRadio(): RadioViewModel {
+  return useRadioStore();
 }
