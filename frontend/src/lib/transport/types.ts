@@ -23,6 +23,8 @@ export interface SignalingChannel {
   send(msg: SignalMessage): void;
   onMessage(cb: (msg: SignalMessage) => void): () => void;
   close(): void;
+  /** Push-to-talk state to the server; optional for local/BroadcastChannel mode. */
+  sendKey?(down: boolean): void;
 }
 
 /** Media transport contract consumed by the ViewModel. */

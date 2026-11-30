@@ -39,6 +39,8 @@ Thumbs.db
 .idea/
 .env
 .env.*
+# ...but keep the committed templates (no secrets in them)
+!frontend/.env.example
 PLAN.md
 AGENTS.md
 README.md

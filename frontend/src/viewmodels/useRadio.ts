@@ -20,9 +20,9 @@ import {
   playPressClick,
   playReleaseClick,
 } from '../lib/audio/sounds';
-import { createLocalSignaling } from '../lib/transport/local-signaling';
+import { createSignaling } from '../lib/transport';
 import { createWebRTCEngine } from '../lib/transport/webrtc-engine';
-import type { Transport } from '../lib/transport/types';
+import type { SignalingChannel, Transport } from '../lib/transport/types';
 
 export interface RadioViewModel {
   readonly connection: ConnectionState;
@@ -42,6 +42,7 @@ interface Session {
   gate: PttGate | null;
   playback: Playback | null;
   engine: Transport | null;
+  signaling: SignalingChannel | null;
   unsubscribeRemote: (() => void) | null;
   unsubscribeState: (() => void) | null;
   latencyTimer: ReturnType<typeof setInterval> | null;
@@ -54,6 +55,7 @@ const session: Session = {
   gate: null,
   playback: null,
   engine: null,
+  signaling: null,
   unsubscribeRemote: null,
   unsubscribeState: null,
   latencyTimer: null,
@@ -90,6 +92,7 @@ function teardown(): void {
   session.unsubscribeState = null;
   session.engine?.disconnect();
   session.engine = null;
+  session.signaling = null;
   session.playback?.dispose();
   session.playback = null;
   if (session.captureStream !== null) {
@@ -125,11 +128,12 @@ const connect = async (channelId: string): Promise<void> => {
     const capture = await createCapture();
     const gate = createPttGate(ctx, capture.source);
     const peerId = createPeerId();
-    const signaling = createLocalSignaling(channelId, peerId);
+    const signaling = createSignaling({ channelId, peerId });
     const engine = createWebRTCEngine(peerId, signaling);
 
     session.captureStream = capture.stream;
     session.gate = gate;
+    session.signaling = signaling;
     session.engine = engine;
     session.playback = createPlayback(ctx);
 
@@ -189,6 +193,7 @@ const press = (): void => {
     return;
   }
   useRadioStore.setState({ transmitting: true });
+  session.signaling?.sendKey?.(true);
   void resumeAudioContext()
     .then(() => {
       if (!useRadioStore.getState().transmitting) {
@@ -214,6 +219,7 @@ const release = (): void => {
     return;
   }
   useRadioStore.setState({ transmitting: false });
+  session.signaling?.sendKey?.(false);
   session.gate?.setTransmitting(false);
   if (session.audioReady) {
     playReleaseClick(getAudioContext());
