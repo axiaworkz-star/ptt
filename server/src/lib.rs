@@ -4,20 +4,27 @@
 
 pub mod auth;
 pub mod channels;
+pub mod metrics;
 pub mod protocol;
 pub mod registry;
+pub mod sfu;
 pub mod turn;
 pub mod ws;
 
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use axum::extract::State;
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
 use axum::{routing::get, Router};
 use tokio::sync::Mutex;
 
 use crate::auth::AuthConfig;
 use crate::channels::MemoryStore;
+use crate::metrics::Metrics;
 use crate::registry::Registry;
+use crate::sfu::session::SfuHandle;
 use crate::turn::TurnConfig;
 
 #[derive(Clone)]
@@ -26,7 +33,9 @@ pub struct AppState {
     pub auth: AuthConfig,
     pub connected: Arc<AtomicUsize>,
     pub channels: Arc<MemoryStore>,
+    pub sfu: Option<SfuHandle>,
     pub turn: Option<TurnConfig>,
+    pub metrics: Arc<Metrics>,
 }
 
 impl AppState {
@@ -36,8 +45,15 @@ impl AppState {
             auth,
             connected: Arc::new(AtomicUsize::new(0)),
             channels: Arc::new(MemoryStore::new()),
+            sfu: None,
             turn: None,
+            metrics: Arc::new(Metrics::default()),
         }
+    }
+
+    pub fn with_sfu(mut self, sfu: SfuHandle) -> Self {
+        self.sfu = Some(sfu);
+        self
     }
 
     pub fn with_turn(mut self, turn: TurnConfig) -> Self {
@@ -52,5 +68,19 @@ pub fn app(state: AppState) -> Router<()> {
     Router::new()
         .route("/health", get(ws::health))
         .route("/ws", get(ws::connect))
+        .route("/metrics", get(metrics_endpoint))
         .with_state(state)
+}
+
+async fn metrics_endpoint(State(state): State<AppState>) -> Response {
+    let peers = state.connected.load(Ordering::SeqCst);
+    let channels = state.registry.lock().await.active_channels();
+    state.metrics.set_gauges(peers, channels);
+
+    let mut response = state.metrics.render().into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+    );
+    response
 }

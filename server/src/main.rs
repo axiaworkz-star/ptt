@@ -4,6 +4,7 @@ use tokio::net::TcpListener;
 use tracing::info;
 
 use ptt_server::auth::AuthConfig;
+use ptt_server::sfu::{session, MediaConfig};
 use ptt_server::turn::TurnConfig;
 use ptt_server::{app, AppState};
 
@@ -19,6 +20,9 @@ async fn main() -> anyhow::Result<()> {
     let auth = AuthConfig::from_env();
 
     let mut state = AppState::new(auth);
+    let sfu = session::start(MediaConfig::from_env()?, state.registry.clone()).await?;
+    state.metrics = sfu.metrics();
+    state.sfu = Some(sfu);
     state.turn = TurnConfig::from_env();
 
     let listener = TcpListener::bind(&addr).await?;

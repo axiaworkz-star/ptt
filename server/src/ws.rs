@@ -9,12 +9,15 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::sync::mpsc;
 
 use crate::channels::{Channel, ChannelStore, MemoryStore};
-use crate::protocol::{ChannelSummary, ClientMessage, ErrorCode, PeerId, ServerMessage};
+use crate::protocol::{ChannelSummary, ClientMessage, ErrorCode, IceServer, PeerId, ServerMessage};
 use crate::registry::Membership;
 use crate::AppState;
+use str0m::change::SdpOffer;
+use str0m::Candidate;
 
 impl AppState {
     fn channels(&self) -> Arc<MemoryStore> {
@@ -74,9 +77,16 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     while let Some(frame) = stream.next().await {
         match frame {
             Ok(Message::Text(text)) => {
+                let started = Instant::now();
                 match serde_json::from_str::<ClientMessage>(&text) {
                     Ok(message) => {
-                        if !connection.handle(message).await {
+                        let keep_open = connection.handle(message).await;
+                        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+                        connection
+                            .state
+                            .metrics
+                            .record_latency_ms(elapsed_ms as u64);
+                        if !keep_open {
                             break;
                         }
                     }
@@ -131,6 +141,9 @@ impl Connection {
     }
 
     async fn leave_peer(&self, membership: &Membership) {
+        if let Some(sfu) = self.state.sfu.as_ref() {
+            sfu.remove(&membership.peer);
+        }
         self.state
             .channels()
             .leave(&membership.peer, &membership.channel);
@@ -138,6 +151,26 @@ impl Connection {
         if let Some(fanout) = fanout {
             fanout.dispatch();
         }
+    }
+
+    fn send_ice_servers(&self, peer: &PeerId) {
+        if self.state.sfu.is_none() {
+            return;
+        }
+        let servers = self
+            .state
+            .turn
+            .as_ref()
+            .and_then(|turn| turn.mint_now(Some(peer)).ok())
+            .map(|credentials| {
+                vec![IceServer {
+                    urls: credentials.urls,
+                    username: credentials.username,
+                    credential: credentials.password,
+                }]
+            })
+            .unwrap_or_default();
+        let _ = self.tx.send(ServerMessage::IceServers { servers });
     }
 
     /// Returns `false` when the connection must be closed after an auth/protocol
@@ -189,6 +222,10 @@ impl Connection {
                             peer: joined.peer.clone(),
                             peers: join.peers,
                         });
+                        if let Some(sfu) = self.state.sfu.as_ref() {
+                            sfu.remove(&joined.peer);
+                        }
+                        self.send_ice_servers(&joined.peer);
                         self.membership = Some(joined);
                         true
                     }
@@ -227,6 +264,19 @@ impl Connection {
                 if !self.membership_allowed(joined) {
                     self.error(ErrorCode::NotMember, "not a member of this channel");
                     return true;
+                }
+                if let Some(sfu) = self.state.sfu.as_ref() {
+                    if down {
+                        if !sfu.key_down(&joined.peer).await {
+                            self.error(
+                                ErrorCode::MediaUnavailable,
+                                "another peer holds the floor",
+                            );
+                            return true;
+                        }
+                    } else {
+                        sfu.key_up(&joined.peer);
+                    }
                 }
                 let fanout = {
                     let registry = self.state.registry.lock().await;
@@ -312,6 +362,10 @@ impl Connection {
                             channel: summary,
                             members,
                         });
+                        if let Some(sfu) = self.state.sfu.as_ref() {
+                            sfu.remove(&joined.peer);
+                        }
+                        self.send_ice_servers(&joined.peer);
                         self.membership = Some(joined);
                     }
                     Err(err) => {
@@ -347,12 +401,50 @@ impl Connection {
                 }
                 true
             }
-            ClientMessage::MediaOffer { offer: _ } => {
-                self.error(ErrorCode::MediaUnavailable, "media relay is not running");
+            ClientMessage::MediaOffer { offer } => {
+                let Some(joined) = self.membership.as_ref() else {
+                    self.error(ErrorCode::NotJoined, "join a channel first");
+                    return true;
+                };
+                if !self.membership_allowed(joined) {
+                    self.error(ErrorCode::NotMember, "not a member of this channel");
+                    return true;
+                }
+                let Some(sfu) = self.state.sfu.as_ref() else {
+                    self.error(ErrorCode::MediaUnavailable, "media relay is not running");
+                    return true;
+                };
+                let Ok(offer) = SdpOffer::from_sdp_string(&offer) else {
+                    self.error(ErrorCode::MediaUnavailable, "invalid media offer");
+                    return true;
+                };
+                if !sfu.add_participant(&joined.peer, &joined.channel)
+                    || !sfu.offer(&joined.peer, offer)
+                {
+                    self.error(ErrorCode::MediaUnavailable, "media relay is busy");
+                }
                 true
             }
-            ClientMessage::MediaIce { candidate: _ } => {
-                self.error(ErrorCode::MediaUnavailable, "media relay is not running");
+            ClientMessage::MediaIce { candidate } => {
+                let Some(joined) = self.membership.as_ref() else {
+                    self.error(ErrorCode::NotJoined, "join a channel first");
+                    return true;
+                };
+                if !self.membership_allowed(joined) {
+                    self.error(ErrorCode::NotMember, "not a member of this channel");
+                    return true;
+                }
+                let Some(sfu) = self.state.sfu.as_ref() else {
+                    self.error(ErrorCode::MediaUnavailable, "media relay is not running");
+                    return true;
+                };
+                let Ok(candidate) = Candidate::from_sdp_string(&candidate) else {
+                    self.error(ErrorCode::MediaUnavailable, "invalid ice candidate");
+                    return true;
+                };
+                if !sfu.ice(&joined.peer, candidate) {
+                    self.error(ErrorCode::MediaUnavailable, "media relay is busy");
+                }
                 true
             }
         }
