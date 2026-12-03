@@ -20,9 +20,9 @@ import {
   playPressClick,
   playReleaseClick,
 } from '../lib/audio/sounds';
-import { createSignaling } from '../lib/transport';
-import { createWebRTCEngine } from '../lib/transport/webrtc-engine';
+import { createSignaling, createTransport } from '../lib/transport';
 import type { SignalingChannel, Transport } from '../lib/transport/types';
+import { effectiveGain, useChannelsStore } from './useChannels';
 
 export interface RadioViewModel {
   readonly connection: ConnectionState;
@@ -35,6 +35,7 @@ export interface RadioViewModel {
   disconnect(): void;
   press(): void;
   release(): void;
+  getSignaling(): SignalingChannel | null;
 }
 
 interface Session {
@@ -45,6 +46,7 @@ interface Session {
   signaling: SignalingChannel | null;
   unsubscribeRemote: (() => void) | null;
   unsubscribeState: (() => void) | null;
+  unsubscribeMix: (() => void) | null;
   latencyTimer: ReturnType<typeof setInterval> | null;
   chirped: boolean;
   audioReady: boolean;
@@ -58,6 +60,7 @@ const session: Session = {
   signaling: null,
   unsubscribeRemote: null,
   unsubscribeState: null,
+  unsubscribeMix: null,
   latencyTimer: null,
   chirped: false,
   audioReady: false,
@@ -81,6 +84,26 @@ function createPeerId(): string {
   return `peer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function applyRemoteGain(): void {
+  const { currentChannelId, volumes, mutedChannels, muteAllButMe } =
+    useChannelsStore.getState();
+  const { transmitting } = useRadioStore.getState();
+  let gain = 1;
+  if (currentChannelId !== null) {
+    gain = effectiveGain({
+      channelId: currentChannelId,
+      currentChannelId,
+      volumes,
+      mutedChannels,
+      muteAllButMe,
+    });
+  }
+  if (muteAllButMe && transmitting) {
+    gain = 0;
+  }
+  session.playback?.setVolume(gain);
+}
+
 function teardown(): void {
   if (session.latencyTimer !== null) {
     clearInterval(session.latencyTimer);
@@ -88,8 +111,10 @@ function teardown(): void {
   }
   session.unsubscribeRemote?.();
   session.unsubscribeState?.();
+  session.unsubscribeMix?.();
   session.unsubscribeRemote = null;
   session.unsubscribeState = null;
+  session.unsubscribeMix = null;
   session.engine?.disconnect();
   session.engine = null;
   session.signaling = null;
@@ -129,7 +154,7 @@ const connect = async (channelId: string): Promise<void> => {
     const gate = createPttGate(ctx, capture.source);
     const peerId = createPeerId();
     const signaling = createSignaling({ channelId, peerId });
-    const engine = createWebRTCEngine(peerId, signaling);
+    const engine = createTransport(peerId, signaling);
 
     session.captureStream = capture.stream;
     session.gate = gate;
@@ -151,6 +176,8 @@ const connect = async (channelId: string): Promise<void> => {
     session.unsubscribeState = engine.onStateChange((next) => {
       useRadioStore.setState({ connection: next });
     });
+    session.unsubscribeMix = useChannelsStore.subscribe(applyRemoteGain);
+    applyRemoteGain();
 
     await engine.connect(channelId, gate.stream);
     session.latencyTimer = setInterval(() => {
@@ -193,6 +220,7 @@ const press = (): void => {
     return;
   }
   useRadioStore.setState({ transmitting: true });
+  applyRemoteGain();
   session.signaling?.sendKey?.(true);
   void resumeAudioContext()
     .then(() => {
@@ -219,6 +247,7 @@ const release = (): void => {
     return;
   }
   useRadioStore.setState({ transmitting: false });
+  applyRemoteGain();
   session.signaling?.sendKey?.(false);
   session.gate?.setTransmitting(false);
   if (session.audioReady) {
@@ -237,6 +266,7 @@ export const useRadioStore = create<RadioViewModel>()(() => ({
   disconnect,
   press,
   release,
+  getSignaling: () => session.signaling,
 }));
 
 export const selectConnection = (state: RadioViewModel): ConnectionState =>

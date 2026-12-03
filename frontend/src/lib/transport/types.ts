@@ -4,6 +4,8 @@ import type {
   SignalMessage,
   TransportKind,
 } from '../../models/radio';
+import type { ChannelKind, ChannelServerMessage } from '../../models/channel';
+import type { MediaServerMessage } from '../../models/signaling';
 
 export type { SignalMessage } from '../../models/radio';
 
@@ -18,17 +20,38 @@ export class SignalDecodeError extends Error {
   }
 }
 
+/**
+ * Optional channel-management surface. Implemented by the WebSocket adapter;
+ * absent on the local/mesh transports, which is why every member is optional.
+ * The ViewModel checks for a method before calling it and surfaces an error
+ * rather than silently dropping an action.
+ */
+export interface ChannelControl {
+  /** Whether the underlying socket can accept channel frames right now. */
+  isOpen?(): boolean;
+  listChannels?(): void;
+  createChannel?(name: string, kind: ChannelKind): void;
+  joinChannel?(channelId: string, inviteToken?: string): void;
+  leaveChannel?(channelId: string): void;
+  deleteChannel?(channelId: string): void;
+  onChannelMessage?(cb: (msg: ChannelServerMessage) => void): () => void;
+  onError?(cb: (code: string, message: string) => void): () => void;
+}
+
 /** Pluggable message bus. Phase 1: BroadcastChannel. Phase 2: Rust WS. */
-export interface SignalingChannel {
+export interface SignalingChannel extends ChannelControl {
   send(msg: SignalMessage): void;
   onMessage(cb: (msg: SignalMessage) => void): () => void;
   close(): void;
   /** Push-to-talk state to the server; optional for local/BroadcastChannel mode. */
   sendKey?(down: boolean): void;
+  sendMediaOffer?(offer: string): void;
+  sendMediaIce?(candidate: string): void;
+  onMediaMessage?(cb: (msg: MediaServerMessage) => void): () => void;
 }
 
 /** Media transport contract consumed by the ViewModel. */
-export interface Transport {
+export interface Transport extends ChannelControl {
   readonly kind: TransportKind;
   connect(channelId: string, gatedStream: MediaStream): Promise<void>;
   disconnect(): void;

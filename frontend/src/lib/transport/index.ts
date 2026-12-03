@@ -3,9 +3,17 @@ export * from './local-signaling';
 export * from './latency';
 export * from './webrtc-engine';
 export * from './ws-signaling';
+export * from './sfu-client';
 
 import { createLocalSignaling } from './local-signaling';
-import type { SignalingChannel } from './types';
+import {
+  createBrowserPeerConnection,
+  SfuClient,
+} from './sfu-client';
+import type { IceServer } from '../../models/signaling';
+import type { PeerConnectionLike } from './sfu-client';
+import type { SignalingChannel, Transport } from './types';
+import { createWebRTCEngine } from './webrtc-engine';
 import { WebSocketSignaling } from './ws-signaling';
 
 /** Selects the signaling backend from VITE_PTT_SIGNALING (default: WebSocket). */
@@ -21,5 +29,34 @@ export function createSignaling(opts: {
     peerId: opts.peerId,
     token: import.meta.env.VITE_PTT_TOKEN,
     channelToken: import.meta.env.VITE_PTT_CHANNEL_TOKEN,
+  });
+}
+
+export interface TransportOptions {
+  readonly peerConnectionFactory?: (
+    servers: readonly IceServer[],
+  ) => PeerConnectionLike;
+  readonly mediaStreamFactory?: (
+    tracks: readonly MediaStreamTrack[],
+  ) => MediaStream;
+}
+
+export function createTransport(
+  selfPeerId: string,
+  signaling: SignalingChannel,
+  options: TransportOptions = {},
+): Transport {
+  if (import.meta.env.VITE_PTT_SIGNALING === 'local') {
+    return createWebRTCEngine(selfPeerId, signaling);
+  }
+  return new SfuClient({
+    signaling,
+    peerConnectionFactory:
+      options.peerConnectionFactory ??
+      ((servers) =>
+        createBrowserPeerConnection({
+          iceServers: [...servers],
+        })),
+    mediaStreamFactory: options.mediaStreamFactory,
   });
 }

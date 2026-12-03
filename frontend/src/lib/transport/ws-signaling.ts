@@ -1,7 +1,8 @@
 import { SignalMessageSchema } from '../../models/radio';
 import type { SignalMessage } from '../../models/radio';
 import { ServerMessageSchema } from '../../models/signaling';
-import type { ServerMessage } from '../../models/signaling';
+import type { MediaServerMessage, ServerMessage } from '../../models/signaling';
+import type { ChannelKind, ChannelServerMessage } from '../../models/channel';
 import type { SignalingChannel } from './types';
 
 /** Minimal event shape shared by native WebSocket and test doubles. */
@@ -59,6 +60,12 @@ export class WebSocketSignaling implements SignalingChannel {
   private readonly keyListeners = new Set<(peer: string, down: boolean) => void>();
   private readonly errorListeners = new Set<
     (code: string, message: string) => void
+  >();
+  private readonly channelListeners = new Set<
+    (msg: ChannelServerMessage) => void
+  >();
+  private readonly mediaListeners = new Set<
+    (msg: MediaServerMessage) => void
   >();
   private readonly pending: string[] = [];
   private opened = false;
@@ -140,6 +147,56 @@ export class WebSocketSignaling implements SignalingChannel {
     };
   }
 
+  onChannelMessage(cb: (msg: ChannelServerMessage) => void): () => void {
+    this.channelListeners.add(cb);
+    return () => {
+      this.channelListeners.delete(cb);
+    };
+  }
+
+  onMediaMessage(cb: (msg: MediaServerMessage) => void): () => void {
+    this.mediaListeners.add(cb);
+    return () => {
+      this.mediaListeners.delete(cb);
+    };
+  }
+
+  sendMediaOffer(offer: string): void {
+    this.enqueue(JSON.stringify({ type: 'media_offer', offer }));
+  }
+
+  sendMediaIce(candidate: string): void {
+    this.enqueue(JSON.stringify({ type: 'media_ice', candidate }));
+  }
+
+  isOpen(): boolean {
+    return this.opened && !this.closed;
+  }
+
+  listChannels(): void {
+    this.sendChannelFrame({ type: 'channels_list' });
+  }
+
+  createChannel(name: string, kind: ChannelKind): void {
+    this.sendChannelFrame({ type: 'channel_create', name, kind });
+  }
+
+  joinChannel(channelId: string, inviteToken?: string): void {
+    this.sendChannelFrame({
+      type: 'channel_join',
+      channel: channelId,
+      invite_token: inviteToken,
+    });
+  }
+
+  leaveChannel(channelId: string): void {
+    this.sendChannelFrame({ type: 'channel_leave', channel: channelId });
+  }
+
+  deleteChannel(channelId: string): void {
+    this.sendChannelFrame({ type: 'channel_delete', channel: channelId });
+  }
+
   sendKey(down: boolean): void {
     if (!this.joined) {
       return;
@@ -160,7 +217,19 @@ export class WebSocketSignaling implements SignalingChannel {
     this.messageListeners.clear();
     this.keyListeners.clear();
     this.errorListeners.clear();
+    this.channelListeners.clear();
+    this.mediaListeners.clear();
     this.pending.length = 0;
+  }
+
+  private sendChannelFrame(frame: {
+    readonly type: string;
+    readonly [key: string]: unknown;
+  }): void {
+    if (!this.isOpen()) {
+      return;
+    }
+    this.socket.send(JSON.stringify(frame));
   }
 
   private enqueue(raw: string): void {
@@ -230,6 +299,20 @@ export class WebSocketSignaling implements SignalingChannel {
           this.socket.close();
         }
         break;
+      case 'ice_servers':
+      case 'media_answer':
+      case 'media_ice':
+        for (const cb of this.mediaListeners) {
+          cb(msg);
+        }
+        break;
+      case 'channels':
+      case 'channel_created':
+      case 'channel_joined':
+      case 'channel_left':
+      case 'channel_deleted':
+        this.emitChannelMessage(msg);
+        break;
       default:
         assertNever(msg);
     }
@@ -237,6 +320,12 @@ export class WebSocketSignaling implements SignalingChannel {
 
   private emitMessage(msg: SignalMessage): void {
     for (const cb of this.messageListeners) {
+      cb(msg);
+    }
+  }
+
+  private emitChannelMessage(msg: ChannelServerMessage): void {
+    for (const cb of this.channelListeners) {
       cb(msg);
     }
   }

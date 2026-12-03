@@ -38,7 +38,7 @@ export type ConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
 export type PttState = 'idle' | 'transmitting';
 
 /** Which transport implementation produced the media session. */
-export type TransportKind = 'local' | 'webrtc';
+export type TransportKind = 'local' | 'webrtc' | 'sfu';
 
 /**
  * `RTCIceCandidateInit` fields, validated at the signaling boundary.

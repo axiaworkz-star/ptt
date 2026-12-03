@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRadio } from '../viewmodels/useRadio';
+import { useChannels } from '../viewmodels/useChannels';
+import { ChannelList } from '../components/ChannelList';
 import { PTTButton } from '../components/PTTButton';
 import { StatusPill } from '../components/StatusPill';
 import { Button } from '../components/ui/button';
@@ -19,12 +21,27 @@ export function RadioPage() {
     disconnect,
     press,
     release,
+    getSignaling,
   } = useRadio();
+  const { attachTransport, list } = useChannels();
   const [channelId, setChannelId] = useState('ch-1');
 
   const isConnecting = connection === 'connecting';
   const isConnected = connection === 'connected';
   const canSubmit = channelId.trim().length > 0 && !isConnecting && isSupported;
+
+  useEffect(() => {
+    if (!isConnected) {
+      return;
+    }
+    const signaling = getSignaling();
+    if (signaling === null || typeof signaling.listChannels !== 'function') {
+      return;
+    }
+    const detach = attachTransport(signaling);
+    list();
+    return detach;
+  }, [isConnected, getSignaling, attachTransport, list]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -115,6 +132,8 @@ export function RadioPage() {
             ) : null}
           </CardContent>
         </Card>
+
+        <ChannelList connected={isConnected} />
       </div>
     </div>
   );
