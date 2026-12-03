@@ -7,9 +7,17 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::channels::ChannelKind;
+
 /// Opaque signaling payload. Only required to be a JSON object; the server
 /// never inspects its contents.
 pub type Payload = Map<String, Value>;
+
+/// Channel and peer identities are plain strings on the wire. These aliases
+/// give the domain code a single vocabulary without changing deserialization
+/// of the existing `join`/`joined` messages.
+pub type ChannelId = String;
+pub type PeerId = String;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -19,6 +27,12 @@ pub enum ErrorCode {
     PeerTaken,
     NotJoined,
     BadMessage,
+    NotMember,
+    ChannelNotFound,
+    ChannelExists,
+    Forbidden,
+    NotOwner,
+    MediaUnavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +52,30 @@ pub enum ClientMessage {
         down: bool,
     },
     Leave,
+    ChannelsList,
+    ChannelCreate {
+        name: String,
+        kind: ChannelKind,
+        #[serde(default)]
+        invite_token: Option<String>,
+    },
+    ChannelJoin {
+        channel: ChannelId,
+        #[serde(default)]
+        invite_token: Option<String>,
+    },
+    ChannelLeave {
+        channel: ChannelId,
+    },
+    ChannelDelete {
+        channel: ChannelId,
+    },
+    MediaOffer {
+        offer: String,
+    },
+    MediaIce {
+        candidate: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +104,49 @@ pub enum ServerMessage {
         code: ErrorCode,
         message: String,
     },
+    Channels {
+        channels: Vec<ChannelSummary>,
+    },
+    ChannelCreated {
+        channel: ChannelSummary,
+        #[serde(default)]
+        invite_token: Option<String>,
+    },
+    ChannelJoined {
+        channel: ChannelSummary,
+        members: Vec<PeerId>,
+    },
+    ChannelLeft {
+        channel: ChannelId,
+    },
+    ChannelDeleted {
+        channel: ChannelId,
+    },
+    MediaAnswer {
+        answer: String,
+    },
+    MediaIce {
+        candidate: String,
+    },
+    IceServers {
+        servers: Vec<IceServer>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IceServer {
+    pub urls: Vec<String>,
+    pub username: String,
+    pub credential: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelSummary {
+    pub id: ChannelId,
+    pub name: String,
+    pub kind: ChannelKind,
+    pub owner: PeerId,
+    pub member_count: usize,
 }
 
 impl ServerMessage {
@@ -138,5 +219,103 @@ mod tests {
             serde_json::to_value(&error).expect("serialize"),
             json!({"type": "error", "code": "channel_token_invalid", "message": "bad token"})
         );
+    }
+
+    fn round_trip<T>(value: &T) -> T
+    where
+        T: Serialize + for<'de> Deserialize<'de>,
+    {
+        let json = serde_json::to_value(value).expect("serialize");
+        serde_json::from_value(json).expect("deserialize")
+    }
+
+    #[test]
+    fn new_error_codes_round_trip() {
+        let codes = [
+            ErrorCode::NotMember,
+            ErrorCode::ChannelNotFound,
+            ErrorCode::ChannelExists,
+            ErrorCode::Forbidden,
+            ErrorCode::NotOwner,
+            ErrorCode::MediaUnavailable,
+        ];
+        let expected = [
+            "not_member",
+            "channel_not_found",
+            "channel_exists",
+            "forbidden",
+            "not_owner",
+            "media_unavailable",
+        ];
+        for (code, wire) in codes.iter().zip(expected) {
+            assert_eq!(serde_json::to_value(code).expect("serialize"), json!(wire));
+            assert_eq!(&round_trip(code), code);
+        }
+    }
+
+    #[test]
+    fn new_client_messages_round_trip() {
+        let messages = [
+            ClientMessage::ChannelsList,
+            ClientMessage::ChannelCreate {
+                name: "Ops".into(),
+                kind: ChannelKind::Private,
+                invite_token: None,
+            },
+            ClientMessage::ChannelJoin {
+                channel: "ch-7".into(),
+                invite_token: Some("tok".into()),
+            },
+            ClientMessage::ChannelLeave {
+                channel: "ch-7".into(),
+            },
+            ClientMessage::ChannelDelete {
+                channel: "ch-7".into(),
+            },
+        ];
+        for message in &messages {
+            assert_eq!(&round_trip(message), message);
+        }
+        assert_eq!(
+            serde_json::to_value(&ClientMessage::ChannelsList).expect("serialize"),
+            json!({"type": "channels_list"})
+        );
+    }
+
+    #[test]
+    fn new_server_messages_round_trip() {
+        let summary = ChannelSummary {
+            id: "ch-7".into(),
+            name: "Ops".into(),
+            kind: ChannelKind::Public,
+            owner: "alice".into(),
+            member_count: 3,
+        };
+        let messages = [
+            ServerMessage::Channels {
+                channels: vec![summary.clone()],
+            },
+            ServerMessage::ChannelCreated {
+                channel: summary.clone(),
+                invite_token: Some("tok".into()),
+            },
+            ServerMessage::ChannelJoined {
+                channel: summary.clone(),
+                members: vec!["alice".into(), "bob".into()],
+            },
+            ServerMessage::ChannelLeft {
+                channel: "ch-7".into(),
+            },
+            ServerMessage::ChannelDeleted {
+                channel: "ch-7".into(),
+            },
+        ];
+        for message in &messages {
+            assert_eq!(&round_trip(message), message);
+        }
+        let json = serde_json::to_value(&summary).expect("serialize");
+        let text = json.to_string();
+        assert!(!text.contains("tok"));
+        assert!(!text.contains("invite_hash"));
     }
 }

@@ -1,0 +1,13 @@
+services:
+  coturn:
+    image: coturn/coturn:latest
+    network_mode: host
+    environment:
+      PTT_TURN_SECRET: ${PTT_TURN_SECRET:?set PTT_TURN_SECRET before starting coturn}
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+    command: ["turnserver", "-c", "/etc/coturn/turnserver.conf"]
+    restart: unless-stopped
+
+# Firewall: open UDP 3478 (STUN/TURN) and UDP 49152-65535 (relayed media).
+# With network_mode: host these ports are exposed directly on the host.

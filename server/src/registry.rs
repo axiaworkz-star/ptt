@@ -35,7 +35,10 @@ pub struct Fanout {
 
 impl Fanout {
     pub fn dispatch(self) {
-        let Self { recipients, message } = self;
+        let Self {
+            recipients,
+            message,
+        } = self;
         for (peer, tx) in recipients {
             if tx.send(message.clone()).is_err() {
                 tracing::trace!(peer, "outbound queue closed; dropping message");
@@ -90,8 +93,23 @@ impl Registry {
         }
     }
 
-    pub fn leave(&mut self, membership: &Membership) -> Option<Fanout> {
-        let recipients = {
+    /// Number of channels that currently hold at least one live peer.
+    pub fn active_channels(&self) -> usize {
+        self.channels
+            .values()
+            .filter(|peers| !peers.is_empty())
+            .count()
+    }
+
+    /// Outbound queue for a live peer, regardless of channel. Used by the SFU
+    /// event bridge to deliver answers and ICE without owning the socket.
+    pub fn sender(&self, peer: &str) -> Option<Sender> {
+        self.channels
+            .values()
+            .find_map(|peers| peers.get(peer).cloned())
+    }
+
+    pub fn leave(&mut self, membership: &Membership) -> Option<Fanout> {        let recipients = {
             let peers = self.channels.get_mut(&membership.channel)?;
             peers.remove(&membership.peer)?;
             peers
@@ -193,7 +211,10 @@ mod tests {
         fanout: Fanout,
         receivers: &mut HashMap<String, mpsc::UnboundedReceiver<ServerMessage>>,
     ) -> Vec<(String, ServerMessage)> {
-        let Fanout { recipients, message } = fanout;
+        let Fanout {
+            recipients,
+            message,
+        } = fanout;
         recipients
             .into_iter()
             .map(|(peer, tx)| {
@@ -257,10 +278,7 @@ mod tests {
         let delivered = drain(fanout, &mut receivers);
         assert_eq!(
             delivered,
-            vec![(
-                "b".to_owned(),
-                ServerMessage::PeerLeft { peer: "a".into() }
-            )]
+            vec![("b".to_owned(), ServerMessage::PeerLeft { peer: "a".into() })]
         );
         assert!(registry.leave(&membership("a")).is_none());
     }

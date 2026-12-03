@@ -116,7 +116,10 @@ async fn key_state_and_targeted_signals_are_relayed() {
     join(&mut a, "ch-1", "a").await;
     assert!(matches!(recv(&mut a).await, ServerMessage::Joined { .. }));
     join(&mut b, "ch-1", "b").await;
-    assert!(matches!(recv(&mut a).await, ServerMessage::PeerJoined { .. }));
+    assert!(matches!(
+        recv(&mut a).await,
+        ServerMessage::PeerJoined { .. }
+    ));
     assert!(matches!(recv(&mut b).await, ServerMessage::Joined { .. }));
 
     send(&mut a, &ClientMessage::Key { down: true }).await;

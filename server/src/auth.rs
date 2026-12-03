@@ -128,7 +128,10 @@ mod tests {
         assert_eq!(config.verify_signal_token(None), Ok(()));
         assert_eq!(config.verify_signal_token(Some("anything")), Ok(()));
         assert_eq!(config.verify_channel_token("ch-1", None), Ok(()));
-        assert_eq!(config.verify_channel_token("ch-1", Some("anything")), Ok(()));
+        assert_eq!(
+            config.verify_channel_token("ch-1", Some("anything")),
+            Ok(())
+        );
     }
 
     #[test]
