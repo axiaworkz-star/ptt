@@ -19,10 +19,13 @@ import {
   playDisconnect,
   playPressClick,
   playReleaseClick,
+  setSoundEnabled,
 } from '../lib/audio/sounds';
+import { clampInputGain } from '../lib/settings';
 import { createSignaling, createTransport } from '../lib/transport';
 import type { SignalingChannel, Transport } from '../lib/transport/types';
 import { effectiveGain, useChannelsStore } from './useChannels';
+import { useSettingsStore } from './useSettings';
 
 export interface RadioViewModel {
   readonly connection: ConnectionState;
@@ -40,6 +43,7 @@ export interface RadioViewModel {
 
 interface Session {
   captureStream: MediaStream | null;
+  inputGain: GainNode | null;
   gate: PttGate | null;
   playback: Playback | null;
   engine: Transport | null;
@@ -47,6 +51,7 @@ interface Session {
   unsubscribeRemote: (() => void) | null;
   unsubscribeState: (() => void) | null;
   unsubscribeMix: (() => void) | null;
+  unsubscribeSettings: (() => void) | null;
   latencyTimer: ReturnType<typeof setInterval> | null;
   chirped: boolean;
   audioReady: boolean;
@@ -54,6 +59,7 @@ interface Session {
 
 const session: Session = {
   captureStream: null,
+  inputGain: null,
   gate: null,
   playback: null,
   engine: null,
@@ -61,6 +67,7 @@ const session: Session = {
   unsubscribeRemote: null,
   unsubscribeState: null,
   unsubscribeMix: null,
+  unsubscribeSettings: null,
   latencyTimer: null,
   chirped: false,
   audioReady: false,
@@ -112,9 +119,11 @@ function teardown(): void {
   session.unsubscribeRemote?.();
   session.unsubscribeState?.();
   session.unsubscribeMix?.();
+  session.unsubscribeSettings?.();
   session.unsubscribeRemote = null;
   session.unsubscribeState = null;
   session.unsubscribeMix = null;
+  session.unsubscribeSettings = null;
   session.engine?.disconnect();
   session.engine = null;
   session.signaling = null;
@@ -126,6 +135,8 @@ function teardown(): void {
   }
   session.gate?.dispose();
   session.gate = null;
+  session.inputGain?.disconnect();
+  session.inputGain = null;
   session.chirped = false;
 }
 
@@ -150,17 +161,34 @@ const connect = async (channelId: string): Promise<void> => {
     await resumeAudioContext();
     session.audioReady = true;
     const ctx = getAudioContext();
-    const capture = await createCapture();
-    const gate = createPttGate(ctx, capture.source);
+    const settings = useSettingsStore.getState().settings;
+    const capture = await createCapture({
+      deviceId: settings.inputDeviceId ?? undefined,
+    });
+    const inputGain = ctx.createGain();
+    inputGain.gain.value = clampInputGain(settings.inputGain);
+    capture.source.connect(inputGain);
+    session.captureStream = capture.stream;
+    session.inputGain = inputGain;
+    const gate = createPttGate(ctx, inputGain);
     const peerId = createPeerId();
     const signaling = createSignaling({ channelId, peerId });
     const engine = createTransport(peerId, signaling);
 
-    session.captureStream = capture.stream;
     session.gate = gate;
     session.signaling = signaling;
     session.engine = engine;
     session.playback = createPlayback(ctx);
+    setSoundEnabled(settings.soundEnabled);
+    session.unsubscribeSettings = useSettingsStore.subscribe((state, previous) => {
+      if (state.settings === previous.settings) {
+        return;
+      }
+      if (session.inputGain !== null) {
+        session.inputGain.gain.value = clampInputGain(state.settings.inputGain);
+      }
+      setSoundEnabled(state.settings.soundEnabled);
+    });
 
     session.unsubscribeRemote = engine.onRemoteStream((stream) => {
       if (stream === null) {

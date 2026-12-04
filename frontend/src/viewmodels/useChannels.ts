@@ -41,6 +41,101 @@ export function clampVolume(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+const CHANNELS_STORAGE_KEY = 'ptt.channels.v1';
+
+interface PersistedMix {
+  volumes: Record<string, number>;
+  mutedChannels: Record<string, boolean>;
+  muteAllButMe: boolean;
+}
+
+const channelMemoryFallback = new Map<string, string>();
+
+function readChannelsRaw(): string | null {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const value = localStorage.getItem(CHANNELS_STORAGE_KEY);
+      if (value !== null) {
+        return value;
+      }
+    }
+  } catch {
+    // Fall through to the in-memory copy when storage is blocked.
+  }
+  return channelMemoryFallback.get(CHANNELS_STORAGE_KEY) ?? null;
+}
+
+function writeChannelsRaw(value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CHANNELS_STORAGE_KEY, value);
+      return;
+    }
+  } catch {
+    // Fall through to the in-memory copy when storage is full/unavailable.
+  }
+  channelMemoryFallback.set(CHANNELS_STORAGE_KEY, value);
+}
+
+function sanitizeVolumes(raw: unknown): Record<string, number> {
+  const result: Record<string, number> = {};
+  if (typeof raw !== 'object' || raw === null) {
+    return result;
+  }
+  for (const [channelId, value] of Object.entries(raw)) {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      result[channelId] = clampVolume(value);
+    }
+  }
+  return result;
+}
+
+function sanitizeMutes(raw: unknown): Record<string, boolean> {
+  const result: Record<string, boolean> = {};
+  if (typeof raw !== 'object' || raw === null) {
+    return result;
+  }
+  for (const [channelId, value] of Object.entries(raw)) {
+    if (typeof value === 'boolean') {
+      result[channelId] = value;
+    }
+  }
+  return result;
+}
+
+function hydratePersistedMix(): PersistedMix {
+  const empty: PersistedMix = {
+    volumes: {},
+    mutedChannels: {},
+    muteAllButMe: false,
+  };
+  const raw = readChannelsRaw();
+  if (raw === null) {
+    return empty;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return empty;
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    return empty;
+  }
+  const record = parsed as Record<string, unknown>;
+  return {
+    volumes: sanitizeVolumes(record.volumes),
+    mutedChannels: sanitizeMutes(record.mutedChannels),
+    muteAllButMe: record.muteAllButMe === true,
+  };
+}
+
+function persistMix(): void {
+  const { volumes, mutedChannels, muteAllButMe } = useChannelsStore.getState();
+  const payload: PersistedMix = { volumes, mutedChannels, muteAllButMe };
+  writeChannelsRaw(JSON.stringify(payload));
+}
+
 export interface ChannelGainInput {
   readonly channelId: string;
   readonly currentChannelId: string | null;
@@ -236,6 +331,7 @@ const setChannelVolume = (channelId: string, volume: number): void => {
   useChannelsStore.setState((state) => ({
     volumes: { ...state.volumes, [channelId]: clampVolume(volume) },
   }));
+  persistMix();
 };
 
 const toggleMuteChannel = (channelId: string): void => {
@@ -245,10 +341,12 @@ const toggleMuteChannel = (channelId: string): void => {
       [channelId]: state.mutedChannels[channelId] !== true,
     },
   }));
+  persistMix();
 };
 
 const toggleMuteAllButMe = (): void => {
   useChannelsStore.setState((state) => ({ muteAllButMe: !state.muteAllButMe }));
+  persistMix();
 };
 
 export const useChannelsStore = create<ChannelViewModel>()(() => ({
@@ -256,9 +354,7 @@ export const useChannelsStore = create<ChannelViewModel>()(() => ({
   currentChannelId: null,
   error: null,
   lastInviteToken: null,
-  volumes: {},
-  mutedChannels: {},
-  muteAllButMe: false,
+  ...hydratePersistedMix(),
   attachTransport,
   list,
   create: createChannelAction,

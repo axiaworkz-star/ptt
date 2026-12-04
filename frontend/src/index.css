@@ -14,9 +14,13 @@ body,
 
 body {
   margin: 0;
-  background-color: #0a0a0a;
-  color: #f5f5f5;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  min-height: 100%;
+  background-color: var(--ptt-bg);
+  color: #f4f4f5;
+  font-family: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 @theme inline {
@@ -53,6 +57,14 @@ body {
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  /* Radio-console palette (dark-first, see RadioPage/PTTButton). */
+  --color-ptt-bg: var(--ptt-bg);
+  --color-ptt-surface: var(--ptt-surface);
+  --color-ptt-amber: var(--ptt-amber);
+  --color-ptt-ready: var(--ptt-ready);
+  --color-ptt-tx: var(--ptt-tx);
+  --color-ptt-idle: var(--ptt-idle);
+  --color-ptt-error: var(--ptt-error);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -95,6 +107,13 @@ body {
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --ptt-bg: #08090b;
+  --ptt-surface: #0d0f12;
+  --ptt-amber: #fbbf24;
+  --ptt-ready: #34d399;
+  --ptt-tx: #ef4444;
+  --ptt-idle: #71717a;
+  --ptt-error: #f87171;
 }
 
 .dark {
@@ -140,5 +159,126 @@ body {
   }
   html {
     @apply font-sans;
+  }
+}
+
+@layer components {
+  .ptt-panel {
+    @apply rounded-2xl border border-white/10 bg-white/[0.04] shadow-2xl shadow-black/40 backdrop-blur-xl;
+  }
+  .ptt-eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.3em] text-zinc-500;
+  }
+}
+
+.ptt-disc {
+  transition:
+    background 200ms ease-out,
+    box-shadow 200ms ease-out;
+}
+
+.ptt-disc-ready {
+  background:
+    radial-gradient(120% 120% at 50% 18%, #6ee7b7 0%, #34d399 26%, #059669 52%, #064e3b 76%, #04120d 100%);
+  box-shadow:
+    inset 0 2px 18px rgba(255, 255, 255, 0.28),
+    inset 0 -20px 44px rgba(0, 0, 0, 0.55),
+    0 26px 60px -18px rgba(16, 185, 129, 0.6);
+}
+
+.ptt-disc-tx {
+  background:
+    radial-gradient(120% 120% at 50% 18%, #fecaca 0%, #f87171 24%, #ef4444 48%, #991b1b 74%, #1a0606 100%);
+  box-shadow:
+    inset 0 2px 18px rgba(255, 255, 255, 0.32),
+    inset 0 -20px 44px rgba(0, 0, 0, 0.6),
+    0 26px 64px -14px rgba(239, 68, 68, 0.65);
+}
+
+.ptt-disc-offline {
+  background:
+    radial-gradient(120% 120% at 50% 18%, #2a2a2e 0%, #1c1c20 42%, #111114 74%, #08080a 100%);
+  box-shadow:
+    inset 0 2px 14px rgba(255, 255, 255, 0.06),
+    inset 0 -18px 40px rgba(0, 0, 0, 0.72);
+}
+
+.ptt-noise {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+  opacity: 0.035;
+  mix-blend-mode: overlay;
+}
+
+.ptt-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+.ptt-range:focus-visible {
+  outline: none;
+}
+
+.ptt-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ptt-range::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ptt-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 9999px;
+  background: #fbbf24;
+  box-shadow:
+    0 0 0 3px rgba(251, 191, 36, 0.18),
+    0 0 12px rgba(251, 191, 36, 0.65);
+}
+
+.ptt-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 9999px;
+  background: #fbbf24;
+  box-shadow:
+    0 0 0 3px rgba(251, 191, 36, 0.18),
+    0 0 12px rgba(251, 191, 36, 0.65);
+}
+
+@keyframes ptt-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  75%,
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+.ptt-pulse {
+  animation: ptt-pulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  transform-origin: center;
+}
+
+.ptt-pulse-delay {
+  animation-delay: 0.9s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ptt-pulse {
+    animation: none;
+    opacity: 0;
   }
 }

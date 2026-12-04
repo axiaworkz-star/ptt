@@ -4,6 +4,16 @@
  * Config objects are exported as plain data so the frequency/duration/gain
  * envelope can be unit tested in Node without instantiating an AudioContext.
  */
+let soundEnabled = true;
+
+export function setSoundEnabled(enabled: boolean): void {
+  soundEnabled = enabled;
+}
+
+export function isSoundEnabled(): boolean {
+  return soundEnabled;
+}
+
 export interface ToneSpec {
   readonly frequencyHz: number;
   readonly startMs: number;
@@ -98,6 +108,9 @@ function createSaturationShaper(
 }
 
 function playConfig(ctx: AudioContext, config: SoundConfig): void {
+  if (!soundEnabled) {
+    return;
+  }
   const now = ctx.currentTime;
   const shaper =
     config.saturation > 0 ? createSaturationShaper(ctx, config.saturation) : null;

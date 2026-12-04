@@ -1,14 +1,19 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
+import { Settings } from 'lucide-react';
 import { useRadio } from '../viewmodels/useRadio';
 import { useChannels } from '../viewmodels/useChannels';
+import { useSettingsStore } from '../viewmodels/useSettings';
 import { ChannelList } from '../components/ChannelList';
 import { PTTButton } from '../components/PTTButton';
 import { StatusPill } from '../components/StatusPill';
+
+const SettingsDialog = lazy(() =>
+  import('../components/SettingsDialog').then((module) => ({ default: module.SettingsDialog })),
+);
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { Separator } from '../components/ui/separator';
+import { cn } from '../lib/utils';
 
 export function RadioPage() {
   const {
@@ -24,7 +29,10 @@ export function RadioPage() {
     getSignaling,
   } = useRadio();
   const { attachTransport, list } = useChannels();
-  const [channelId, setChannelId] = useState('ch-1');
+  const [channelId, setChannelId] = useState(
+    () => useSettingsStore.getState().settings.defaultChannel || 'ch-1',
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const isConnecting = connection === 'connecting';
   const isConnected = connection === 'connected';
@@ -55,25 +63,65 @@ export function RadioPage() {
   };
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100 px-4 py-8 sm:py-12">
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
-        <header className="text-center space-y-2">
-          <p className="text-xs font-semibold tracking-[0.35em] text-emerald-400 uppercase">Direct Connect</p>
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight">PTT</h1>
-          <p className="text-neutral-400 text-sm sm:text-base">Push-to-Talk</p>
+    <div className="relative min-h-screen overflow-hidden bg-ptt-bg text-zinc-100 antialiased selection:bg-amber-400/30 selection:text-zinc-950">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+        <div className="absolute inset-x-0 top-0 h-[620px] bg-[radial-gradient(70%_55%_at_50%_0%,rgba(251,191,36,0.16),transparent_72%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_0%,transparent_45%,rgba(0,0,0,0.7))]" />
+        <div className="ptt-noise absolute inset-0" />
+      </div>
+
+      <div className="relative z-10 mx-auto flex w-full max-w-[1100px] flex-col gap-10 px-4 py-10 sm:px-6 sm:py-14 lg:gap-12 lg:py-16">
+        <header className="flex flex-col items-center gap-4 text-center">
+          <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/[0.05] px-3 py-1">
+            <span
+              aria-hidden="true"
+              className="size-1.5 rounded-full bg-amber-400 shadow-[0_0_10px_2px_rgba(251,191,36,0.65)]"
+            />
+            <span className="text-[11px] font-medium uppercase tracking-[0.3em] text-amber-300">
+              Direct Connect
+            </span>
+          </span>
+          <div className="space-y-2">
+            <h1 className="text-5xl font-black tracking-[-0.04em] text-zinc-50 sm:text-6xl">
+              PTT
+            </h1>
+            <p className="text-sm text-zinc-500 sm:text-base">Push-to-talk radio console</p>
+          </div>
         </header>
 
-        <Card className="bg-neutral-900/70 border-neutral-800 ring-neutral-800 shadow-2xl shadow-black/30">
-          <CardHeader className="text-center">
-            <CardTitle className="text-lg sm:text-xl">Radio Channel</CardTitle>
-            <CardDescription className="text-neutral-400">
-              Join a channel, then hold the button to transmit.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-7">
+          <ChannelList connected={isConnected} />
+
+          <section className="ptt-panel flex flex-col gap-6 p-5 sm:p-7">
+            <header className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1.5">
+                <p className="ptt-eyebrow">Radio console</p>
+                <h2 className="text-lg font-semibold tracking-tight text-zinc-100 sm:text-xl">
+                  Live channel
+                </h2>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusPill connection={connection} transmitting={transmitting} latencyMs={latencyMs} />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label="Open settings"
+                  onClick={() => setSettingsOpen(true)}
+                  className="size-9 rounded-lg text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
+                >
+                  <Settings className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </header>
+
             <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="flex-1 space-y-2">
-                <Label htmlFor="channel-id" className="text-neutral-200">Channel ID</Label>
+                <Label
+                  htmlFor="channel-id"
+                  className="text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-500"
+                >
+                  Channel ID
+                </Label>
                 <Input
                   id="channel-id"
                   name="channelId"
@@ -84,31 +132,36 @@ export function RadioPage() {
                   spellCheck={false}
                   disabled={isConnecting || !isSupported}
                   placeholder="ch-1"
-                  className="bg-neutral-950 border-neutral-700 text-neutral-100 placeholder:text-neutral-500"
+                  className="h-9 rounded-lg border-white/10 bg-black/30 font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:border-amber-400/60 focus-visible:ring-3 focus-visible:ring-amber-400/20"
                 />
               </div>
               <Button
                 type="submit"
                 disabled={!canSubmit && !isConnected}
-                variant={isConnected ? 'destructive' : 'default'}
-                className={isConnected ? '' : 'bg-emerald-500 text-neutral-950 hover:bg-emerald-400'}
+                className={cn(
+                  'h-9 px-4 font-semibold',
+                  isConnected
+                    ? 'border-red-500/40 bg-red-500 text-white shadow-[0_0_24px_rgba(239,68,68,0.3)] hover:bg-red-400'
+                    : 'border-amber-300/40 bg-amber-400 text-zinc-950 shadow-[0_0_24px_rgba(251,191,36,0.28)] hover:bg-amber-300',
+                )}
               >
                 {isConnecting ? 'Connecting…' : isConnected ? 'Disconnect' : 'Connect'}
               </Button>
             </form>
 
-            <StatusPill connection={connection} transmitting={transmitting} latencyMs={latencyMs} />
+            <div
+              aria-hidden="true"
+              className="h-px w-full bg-gradient-to-r from-transparent via-amber-400/20 to-transparent"
+            />
 
-            <Separator className="bg-neutral-800" />
-
-            <div className="flex flex-col items-center gap-5 py-2">
+            <div className="flex flex-col items-center gap-6 py-2">
               <PTTButton
                 connected={isConnected}
                 transmitting={transmitting}
                 onPress={press}
                 onRelease={release}
               />
-              <p className="text-center text-sm text-neutral-400 max-w-md">
+              <p className="max-w-md text-center text-sm leading-relaxed text-zinc-500">
                 Open this page in a second tab and join the same channel, then hold PTT.
               </p>
             </div>
@@ -116,25 +169,36 @@ export function RadioPage() {
             {!isSupported ? (
               <div
                 role="alert"
-                className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+                className="rounded-xl border border-amber-400/30 bg-amber-400/[0.07] px-4 py-3 text-sm text-amber-200"
               >
-                This browser does not support the PTT audio stack. Use a modern browser with WebRTC, AudioContext, BroadcastChannel, and microphone access.
+                This browser does not support the PTT audio stack. Use a modern browser with
+                WebRTC, AudioContext, BroadcastChannel, and microphone access.
               </div>
             ) : null}
 
             {error ? (
               <div
                 role="alert"
-                className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+                className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200"
               >
                 {error}
               </div>
             ) : null}
-          </CardContent>
-        </Card>
+          </section>
+        </div>
 
-        <ChannelList connected={isConnected} />
+        <footer className="flex items-center justify-center gap-3 pb-2 pt-1 text-[11px] uppercase tracking-[0.3em] text-zinc-600">
+          <span aria-hidden="true" className="h-px w-6 bg-white/10" />
+          Direct Connect console
+          <span aria-hidden="true" className="h-px w-6 bg-white/10" />
+        </footer>
       </div>
+
+      {settingsOpen ? (
+        <Suspense fallback={null}>
+          <SettingsDialog open onOpenChange={setSettingsOpen} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

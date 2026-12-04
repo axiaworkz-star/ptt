@@ -44,12 +44,12 @@ export interface PttGate {
 /** Build source -> GainNode -> MediaStreamAudioDestinationNode. */
 export function createPttGate(
   ctx: AudioContext,
-  source: MediaStreamAudioSourceNode,
+  node: AudioNode,
 ): PttGate {
   const gain = ctx.createGain();
   gain.gain.value = 0;
   const output = ctx.createMediaStreamDestination();
-  source.connect(gain);
+  node.connect(gain);
   gain.connect(output);
 
   const setTransmitting = (on: boolean): void => {
@@ -61,7 +61,7 @@ export function createPttGate(
   };
 
   const dispose = (): void => {
-    source.disconnect(gain);
+    node.disconnect(gain);
     gain.disconnect();
     output.disconnect();
   };
