@@ -1,0 +1,15 @@
+{
+  "name": "ptt-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "signaling": "node signaling-e2e.mjs",
+    "browser": "node browser-e2e.mjs",
+    "sfu": "node sfu-e2e.mjs",
+    "probe": "node sfu-probe.mjs",
+    "loopback": "node loopback.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}

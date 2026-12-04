@@ -44,3 +44,5 @@ Thumbs.db
 PLAN.md
 AGENTS.md
 README.md
+# ...but keep the E2E harness docs (dev-facing, no secrets)
+!scripts/e2e/README.md
