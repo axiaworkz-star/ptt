@@ -38,7 +38,7 @@ Start the frontend dev server for the browser/SFU harnesses:
 cd frontend
 $env:VITE_PTT_SERVER_URL='ws://127.0.0.1:8443/ws'
 $env:VITE_PTT_TOKEN='dev-token'; $env:VITE_PTT_CHANNEL_TOKEN='abc'
-npm run dev -- --host 127.0.0.1 --port 5179
+npm run dev
 ```
 
 Then:
@@ -49,7 +49,7 @@ npm run browser     # server + dev server
 npm run sfu         # server + dev server
 ```
 
-Env knobs: `APP_URL` (default `http://127.0.0.1:5179`), `PTT_TOKEN`,
+Env knobs: `APP_URL` (default `http://127.0.0.1:5173`), `PTT_TOKEN`,
 `PTT_CHANNEL_TOKEN`, `DIAG=1` (dump per-tab stats).
 
 ## Notes

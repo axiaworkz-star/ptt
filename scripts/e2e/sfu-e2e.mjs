@@ -4,7 +4,7 @@
 import { chromium } from 'playwright-core';
 
 const EXE = process.env.PTT_CHROME || undefined;
-const APP = process.env.APP_URL || 'http://127.0.0.1:5179';
+const APP = process.env.APP_URL || 'http://127.0.0.1:5173';
 const HTTP = 'http://127.0.0.1:8443';
 const WS_URL = 'ws://127.0.0.1:8443/ws?token=dev-token';
 const CHANNEL = 'ch-1';

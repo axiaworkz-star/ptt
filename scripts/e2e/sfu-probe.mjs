@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core';
 
 const EXE = process.env.PTT_CHROME || undefined;
-const APP = 'http://127.0.0.1:5179';
+const APP = 'http://127.0.0.1:5173';
 
 const CAPTURE = () => {
   window.__pttPcs = [];
