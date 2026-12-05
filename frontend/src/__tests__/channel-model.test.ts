@@ -55,6 +55,13 @@ describe('channel wire models', () => {
       }),
     ).toEqual({ type: 'channel_created', channel: summary, invite_token: 'tok' });
     expect(
+      ChannelCreatedMessageSchema.parse({
+        type: 'channel_created',
+        channel: summary,
+        invite_token: null,
+      }),
+    ).toEqual({ type: 'channel_created', channel: summary, invite_token: null });
+    expect(
       ChannelJoinedMessageSchema.parse({
         type: 'channel_joined',
         channel: summary,

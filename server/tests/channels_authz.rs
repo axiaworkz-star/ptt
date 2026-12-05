@@ -384,3 +384,32 @@ fn store_never_exposes_invite_token_or_hash() {
     let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
     assert!(!json.contains(&hex));
 }
+
+async fn hello(ws: &mut Ws, peer: &str) {
+    send(ws, &ClientMessage::Hello { peer: peer.into() }).await;
+}
+
+#[tokio::test]
+async fn hello_enables_channel_management_without_joining() {
+    let url = spawn_server().await;
+    let (mut client, _) = connect_async(&url).await.expect("connect");
+    hello(&mut client, "guest-1").await;
+
+    let (channel, _) = create(&mut client, "Lobby", ChannelKind::Public).await;
+    assert_eq!(channel.owner, "guest-1");
+
+    let listed = list(&mut client).await;
+    assert!(listed.iter().any(|entry| entry.id == channel.id));
+
+    send(
+        &mut client,
+        &ClientMessage::ChannelDelete {
+            channel: channel.id.clone(),
+        },
+    )
+    .await;
+    assert!(matches!(
+        recv(&mut client).await,
+        ServerMessage::ChannelDeleted { channel: deleted } if deleted == channel.id
+    ));
+}

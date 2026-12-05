@@ -20,7 +20,7 @@ export interface WebSocketLike {
 
 export interface WebSocketSignalingOptions {
   url?: string;
-  channelId: string;
+  channelId?: string;
   peerId: string;
   token?: string;
   channelToken?: string;
@@ -80,6 +80,7 @@ export class WebSocketSignaling implements SignalingChannel {
       'ws://127.0.0.1:8443/ws';
     const token = nonEmptyOrUndefined(options.token);
     const channelToken = nonEmptyOrUndefined(options.channelToken);
+    const channelId = nonEmptyOrUndefined(options.channelId);
     const url = token === undefined ? baseUrl : withToken(baseUrl, token);
     const factory = options.socketFactory ?? defaultSocketFactory;
     this.socket = factory(url);
@@ -87,12 +88,16 @@ export class WebSocketSignaling implements SignalingChannel {
     this.socket.addEventListener('open', () => {
       this.opened = true;
       this.socket.send(
-        JSON.stringify({
-          type: 'join',
-          channel: options.channelId,
-          peer: options.peerId,
-          channelToken,
-        }),
+        JSON.stringify(
+          channelId === undefined
+            ? { type: 'hello', peer: options.peerId }
+            : {
+                type: 'join',
+                channel: channelId,
+                peer: options.peerId,
+                channelToken,
+              },
+        ),
       );
       const queued = this.pending.splice(0, this.pending.length);
       for (const raw of queued) {
@@ -226,10 +231,7 @@ export class WebSocketSignaling implements SignalingChannel {
     readonly type: string;
     readonly [key: string]: unknown;
   }): void {
-    if (!this.isOpen()) {
-      return;
-    }
-    this.socket.send(JSON.stringify(frame));
+    this.enqueue(JSON.stringify(frame));
   }
 
   private enqueue(raw: string): void {

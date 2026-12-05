@@ -3,6 +3,8 @@ import { Settings } from 'lucide-react';
 import { useRadio } from '../viewmodels/useRadio';
 import { useChannels } from '../viewmodels/useChannels';
 import { useSettingsStore } from '../viewmodels/useSettings';
+import { createControlSignaling } from '../lib/transport';
+import { getTabPeerId } from '../lib/transport/peer-id';
 import { ChannelList } from '../components/ChannelList';
 import { PTTButton } from '../components/PTTButton';
 import { StatusPill } from '../components/StatusPill';
@@ -39,16 +41,20 @@ export function RadioPage() {
   const canSubmit = channelId.trim().length > 0 && !isConnecting && isSupported;
 
   useEffect(() => {
-    if (!isConnected) {
-      return;
-    }
-    const signaling = getSignaling();
+    const signaling = isConnected
+      ? getSignaling()
+      : createControlSignaling(getTabPeerId());
     if (signaling === null || typeof signaling.listChannels !== 'function') {
       return;
     }
     const detach = attachTransport(signaling);
     list();
-    return detach;
+    return () => {
+      detach();
+      if (!isConnected) {
+        signaling.close?.();
+      }
+    };
   }, [isConnected, getSignaling, attachTransport, list]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -60,6 +66,11 @@ export function RadioPage() {
     const trimmed = channelId.trim();
     if (!trimmed) return;
     await connect(trimmed);
+  };
+
+  const handleConnectChannel = (id: string) => {
+    setChannelId(id);
+    void connect(id);
   };
 
   return (
@@ -90,7 +101,7 @@ export function RadioPage() {
         </header>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-7">
-          <ChannelList connected={isConnected} />
+          <ChannelList connected={isConnected} onConnectChannel={handleConnectChannel} />
 
           <section className="ptt-panel flex flex-col gap-6 p-5 sm:p-7">
             <header className="flex flex-wrap items-start justify-between gap-3">

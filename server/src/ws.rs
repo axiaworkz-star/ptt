@@ -177,6 +177,12 @@ impl Connection {
     /// rejection.
     async fn handle(&mut self, message: ClientMessage) -> bool {
         match message {
+            ClientMessage::Hello { peer } => {
+                if self.membership.is_none() {
+                    self.peer = Some(peer);
+                }
+                true
+            }
             ClientMessage::Join {
                 channel,
                 peer,

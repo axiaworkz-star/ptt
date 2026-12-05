@@ -96,7 +96,7 @@ describe('WebSocketSignaling channel support', () => {
     expect(frames(socket)[1]).toEqual({ type: 'channel_join', channel: 'ch-2' });
   });
 
-  it('does not queue channel frames before open', () => {
+  it('queues channel frames until open', () => {
     const { socket, signaling } = harness();
     signaling.listChannels();
     signaling.createChannel('dispatch', 'public');
@@ -104,6 +104,8 @@ describe('WebSocketSignaling channel support', () => {
     socket.open();
     expect(frames(socket)).toEqual([
       { type: 'join', channel: 'ch-1', peer: 'peer-me' },
+      { type: 'channels_list' },
+      { type: 'channel_create', name: 'dispatch', kind: 'public' },
     ]);
   });
 

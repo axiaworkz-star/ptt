@@ -23,6 +23,7 @@ import {
 } from '../lib/audio/sounds';
 import { clampInputGain } from '../lib/settings';
 import { createSignaling, createTransport } from '../lib/transport';
+import { getTabPeerId } from '../lib/transport/peer-id';
 import type { SignalingChannel, Transport } from '../lib/transport/types';
 import { effectiveGain, useChannelsStore } from './useChannels';
 import { useSettingsStore } from './useSettings';
@@ -82,13 +83,6 @@ function detectSupport(): boolean {
     typeof navigator !== 'undefined' &&
     typeof navigator.mediaDevices?.getUserMedia === 'function'
   );
-}
-
-function createPeerId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `peer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function applyRemoteGain(): void {
@@ -172,7 +166,7 @@ const connect = async (channelId: string): Promise<void> => {
     session.captureStream = capture.stream;
     session.inputGain = inputGain;
     const gate = createPttGate(ctx, inputGain);
-    const peerId = createPeerId();
+    const peerId = getTabPeerId();
     const signaling = createSignaling({ channelId, peerId });
     const engine = createTransport(peerId, signaling);
 
@@ -209,6 +203,7 @@ const connect = async (channelId: string): Promise<void> => {
     applyRemoteGain();
 
     await engine.connect(channelId, gate.stream);
+    useChannelsStore.setState({ currentChannelId: channelId });
     session.latencyTimer = setInterval(() => {
       useRadioStore.setState({
         latencyMs: session.engine?.getLatencyMs() ?? null,
@@ -218,6 +213,7 @@ const connect = async (channelId: string): Promise<void> => {
     const message =
       cause instanceof Error ? cause.message : 'Unable to connect to the channel.';
     teardown();
+    useChannelsStore.setState({ currentChannelId: null });
     useRadioStore.setState({
       connection: 'error',
       error: message,
@@ -231,6 +227,7 @@ const connect = async (channelId: string): Promise<void> => {
 const disconnect = (): void => {
   const hadSession = session.engine !== null;
   teardown();
+  useChannelsStore.setState({ currentChannelId: null });
   if (hadSession && session.audioReady) {
     playDisconnect(getAudioContext());
   }

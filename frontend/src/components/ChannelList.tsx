@@ -8,9 +8,10 @@ import { effectiveGain, useChannels } from '../viewmodels/useChannels';
 
 interface ChannelListProps {
   connected: boolean;
+  onConnectChannel: (channelId: string) => void;
 }
 
-export function ChannelList({ connected }: ChannelListProps) {
+export function ChannelList({ connected, onConnectChannel }: ChannelListProps) {
   const {
     channels,
     currentChannelId,
@@ -36,7 +37,7 @@ export function ChannelList({ connected }: ChannelListProps) {
   const handleCreate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = name.trim();
-    if (!connected || trimmed.length === 0) {
+    if (trimmed.length === 0) {
       return;
     }
     create(trimmed, kind);
@@ -90,7 +91,6 @@ export function ChannelList({ connected }: ChannelListProps) {
             maxLength={64}
             autoComplete="off"
             spellCheck={false}
-            disabled={!connected}
             placeholder="dispatch"
             className={fieldClass}
           />
@@ -108,7 +108,6 @@ export function ChannelList({ connected }: ChannelListProps) {
               aria-label="Channel kind"
               value={kind}
               onChange={(event) => setKind(event.target.value as ChannelKind)}
-              disabled={!connected}
               className="h-9 w-full rounded-lg border border-white/10 bg-black/30 px-2.5 text-sm text-zinc-100 outline-none focus-visible:border-amber-400/60 focus-visible:ring-3 focus-visible:ring-amber-400/20 disabled:opacity-50"
             >
               <option value="public">Public</option>
@@ -118,7 +117,7 @@ export function ChannelList({ connected }: ChannelListProps) {
           <Button
             type="submit"
             aria-label="Create channel"
-            disabled={!connected || name.trim().length === 0}
+            disabled={name.trim().length === 0}
             className="h-9 border-amber-300/40 bg-amber-400 px-3 text-zinc-950 shadow-[0_0_22px_rgba(251,191,36,0.25)] hover:bg-amber-300"
           >
             Create
@@ -288,14 +287,17 @@ export function ChannelList({ connected }: ChannelListProps) {
                   aria-label={
                     isCurrent ? `Leave channel ${channel.name}` : `Join channel ${channel.name}`
                   }
-                  disabled={!connected}
                   onClick={() => {
-                    if (isCurrent) {
+                    if (isCurrent && connected) {
                       leave(channel.id);
-                    } else {
-                      const token = joinToken.trim();
-                      join(channel.id, token.length > 0 ? token : undefined);
+                      return;
                     }
+                    if (!connected) {
+                      onConnectChannel(channel.id);
+                      return;
+                    }
+                    const token = joinToken.trim();
+                    join(channel.id, token.length > 0 ? token : undefined);
                   }}
                   className="border-white/10 bg-black/30 text-zinc-200 hover:bg-white/[0.06] hover:text-zinc-50"
                 >
@@ -306,7 +308,6 @@ export function ChannelList({ connected }: ChannelListProps) {
                   size="xs"
                   variant="destructive"
                   aria-label={`Delete channel ${channel.name}`}
-                  disabled={!connected}
                   onClick={() => deleteChannel(channel.id)}
                 >
                   Delete

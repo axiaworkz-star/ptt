@@ -38,7 +38,7 @@ export const ChannelsMessageSchema = z.object({
 export const ChannelCreatedMessageSchema = z.object({
   type: z.literal('channel_created'),
   channel: ChannelSummarySchema,
-  invite_token: z.string().optional(),
+  invite_token: z.string().nullish(),
 });
 
 /** Acknowledgement of `channel_join`, including the current member ids. */

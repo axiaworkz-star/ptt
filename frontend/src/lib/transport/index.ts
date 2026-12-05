@@ -32,6 +32,21 @@ export function createSignaling(opts: {
   });
 }
 
+/**
+ * Identity-only socket used while idle: it can list/create/delete channels
+ * before the user connects. Returns `null` for the in-browser local backend,
+ * which has no server to ask.
+ */
+export function createControlSignaling(peerId: string): SignalingChannel | null {
+  if (import.meta.env.VITE_PTT_SIGNALING === 'local') {
+    return null;
+  }
+  return new WebSocketSignaling({
+    peerId,
+    token: import.meta.env.VITE_PTT_TOKEN,
+  });
+}
+
 export interface TransportOptions {
   readonly peerConnectionFactory?: (
     servers: readonly IceServer[],

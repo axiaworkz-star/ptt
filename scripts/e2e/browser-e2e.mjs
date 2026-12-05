@@ -5,6 +5,13 @@ import { chromium } from 'playwright-core';
 const EXE = process.env.PTT_CHROME || undefined;
 const APP = process.env.APP_URL || 'http://127.0.0.1:5173';
 const HEALTH = 'http://127.0.0.1:8443/health';
+const METRICS = 'http://127.0.0.1:8443/metrics';
+
+async function metric(name) {
+  const body = await (await fetch(METRICS)).text();
+  const match = new RegExp(`^${name} (\\S+)$`, 'm').exec(body);
+  return match === null ? '' : match[1];
+}
 
 const failures = [];
 let passed = 0;
@@ -50,6 +57,33 @@ async function newTab(name) {
 }
 
 try {
+  const c = await newTab('C');
+  await c.page.waitForTimeout(500);
+  await c.page.locator('#new-channel-name').fill('lobby');
+  await c.page.getByRole('button', { name: 'Create channel' }).click();
+  const createdRow = c.page.locator('li[role="listitem"]', { hasText: 'lobby' });
+  await createdRow.waitFor({ timeout: 10000 });
+  check('channel is listed while idle', await createdRow.isVisible());
+  check(
+    'create works without an active channel',
+    (await c.page.locator('div[role="status"]').innerText()).trim() === 'Idle',
+  );
+  check(
+    'no error alert after creating while idle',
+    (await c.page.locator('[role="alert"]').count()) === 0,
+  );
+  await createdRow.getByRole('button', { name: /^Join channel/ }).click();
+  await c.page
+    .locator('div[role="status"]')
+    .getByText('Connected', { exact: true })
+    .waitFor({ timeout: 30000 });
+  check('joining a listed channel connects', true);
+  check(
+    'created channel becomes current',
+    await createdRow.getByText('current', { exact: true }).isVisible(),
+  );
+  await c.ctx.close();
+
   const a = await newTab('A');
   const b = await newTab('B');
 
@@ -99,13 +133,17 @@ try {
   await a.page.getByRole('button', { name: 'Connect' }).waitFor({ timeout: 10000 });
   check('tab A returns to Idle after disconnect', (await statusA.innerText()).trim() === 'Idle');
 
-  let healthAfter = '';
+  let participantsAfter = '';
   for (let i = 0; i < 20; i++) {
-    healthAfter = (await (await fetch(HEALTH)).text()).trim();
-    if (healthAfter === 'n=1') break;
+    participantsAfter = await metric('ptt_sfu_participants');
+    if (participantsAfter === '1') break;
     await a.page.waitForTimeout(250);
   }
-  check('server reports 1 live socket after disconnect', healthAfter === 'n=1', healthAfter);
+  check(
+    'server drops the disconnected media participant',
+    participantsAfter === '1',
+    participantsAfter,
+  );
 
   await a.page.getByRole('button', { name: 'Connect' }).click();
   await statusA.getByText('Connected', { exact: true }).waitFor({ timeout: 30000 });
@@ -116,12 +154,19 @@ try {
   );
 
   let healthReconnect = '';
+  let participantsReconnect = '';
   for (let i = 0; i < 20; i++) {
     healthReconnect = (await (await fetch(HEALTH)).text()).trim();
-    if (healthReconnect === 'n=2') break;
+    participantsReconnect = await metric('ptt_sfu_participants');
+    if (healthReconnect === 'n=2' && participantsReconnect === '2') break;
     await a.page.waitForTimeout(250);
   }
   check('server reports 2 live sockets after reconnect', healthReconnect === 'n=2', healthReconnect);
+  check(
+    'server re-registers the media participant after reconnect',
+    participantsReconnect === '2',
+    participantsReconnect,
+  );
 
   check('no page/console errors', errors.length === 0, errors);
 } catch (err) {

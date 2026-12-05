@@ -38,6 +38,11 @@ pub enum ErrorCode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
+    /// Claims a peer identity without joining a channel. Channel management
+    /// (list/create/delete) needs an identity but not media membership.
+    Hello {
+        peer: String,
+    },
     Join {
         channel: String,
         peer: String,
@@ -109,7 +114,7 @@ pub enum ServerMessage {
     },
     ChannelCreated {
         channel: ChannelSummary,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         invite_token: Option<String>,
     },
     ChannelJoined {
@@ -313,6 +318,12 @@ mod tests {
         for message in &messages {
             assert_eq!(&round_trip(message), message);
         }
+        let public = ServerMessage::ChannelCreated {
+            channel: summary.clone(),
+            invite_token: None,
+        };
+        let wire = serde_json::to_value(&public).expect("serialize");
+        assert!(wire.get("invite_token").is_none());
         let json = serde_json::to_value(&summary).expect("serialize");
         let text = json.to_string();
         assert!(!text.contains("tok"));

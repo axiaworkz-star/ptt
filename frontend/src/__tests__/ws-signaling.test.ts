@@ -101,6 +101,27 @@ describe('WebSocketSignaling', () => {
     signaling.close();
   });
 
+  it('sends hello instead of join when no channel is given', () => {
+    const { socket, signaling } = createHarness({ channelId: undefined });
+    socket.open();
+    expect(frames(socket)).toEqual([{ type: 'hello', peer: 'peer-me' }]);
+    signaling.close();
+  });
+
+  it('queues channel frames until the socket opens', () => {
+    const { socket, signaling } = createHarness({ channelId: undefined });
+    signaling.listChannels();
+    signaling.createChannel('dispatch', 'public');
+    expect(socket.sent).toEqual([]);
+    socket.open();
+    expect(frames(socket)).toEqual([
+      { type: 'hello', peer: 'peer-me' },
+      { type: 'channels_list' },
+      { type: 'channel_create', name: 'dispatch', kind: 'public' },
+    ]);
+    signaling.close();
+  });
+
   it('flushes messages queued before open', () => {
     const { socket, signaling } = createHarness();
     signaling.send({ type: 'offer', sdp: 'v=0' });
