@@ -8,7 +8,7 @@ import { effectiveGain, useChannels } from '../viewmodels/useChannels';
 
 interface ChannelListProps {
   connected: boolean;
-  onConnectChannel: (channelId: string) => void;
+  onConnectChannel: (channelId: string, inviteToken?: string) => void;
 }
 
 export function ChannelList({ connected, onConnectChannel }: ChannelListProps) {
@@ -140,7 +140,6 @@ export function ChannelList({ connected, onConnectChannel }: ChannelListProps) {
             onChange={(event) => setJoinToken(event.target.value)}
             autoComplete="off"
             spellCheck={false}
-            disabled={!connected}
             placeholder="Paste an invite token"
             className={fieldClass}
           />
@@ -288,16 +287,17 @@ export function ChannelList({ connected, onConnectChannel }: ChannelListProps) {
                     isCurrent ? `Leave channel ${channel.name}` : `Join channel ${channel.name}`
                   }
                   onClick={() => {
+                    const token = joinToken.trim();
+                    const inviteToken = token.length > 0 ? token : undefined;
                     if (isCurrent && connected) {
                       leave(channel.id);
                       return;
                     }
                     if (!connected) {
-                      onConnectChannel(channel.id);
+                      onConnectChannel(channel.id, inviteToken);
                       return;
                     }
-                    const token = joinToken.trim();
-                    join(channel.id, token.length > 0 ? token : undefined);
+                    join(channel.id, inviteToken);
                   }}
                   className="border-white/10 bg-black/30 text-zinc-200 hover:bg-white/[0.06] hover:text-zinc-50"
                 >

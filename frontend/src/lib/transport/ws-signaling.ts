@@ -24,6 +24,7 @@ export interface WebSocketSignalingOptions {
   peerId: string;
   token?: string;
   channelToken?: string;
+  inviteToken?: string;
   socketFactory?: (url: string) => WebSocketLike;
 }
 
@@ -80,6 +81,7 @@ export class WebSocketSignaling implements SignalingChannel {
       'ws://127.0.0.1:8443/ws';
     const token = nonEmptyOrUndefined(options.token);
     const channelToken = nonEmptyOrUndefined(options.channelToken);
+    const inviteToken = nonEmptyOrUndefined(options.inviteToken);
     const channelId = nonEmptyOrUndefined(options.channelId);
     const url = token === undefined ? baseUrl : withToken(baseUrl, token);
     const factory = options.socketFactory ?? defaultSocketFactory;
@@ -96,6 +98,7 @@ export class WebSocketSignaling implements SignalingChannel {
                 channel: channelId,
                 peer: options.peerId,
                 channelToken,
+                inviteToken,
               },
         ),
       );

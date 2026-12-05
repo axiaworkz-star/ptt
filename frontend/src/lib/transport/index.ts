@@ -20,6 +20,7 @@ import { WebSocketSignaling } from './ws-signaling';
 export function createSignaling(opts: {
   channelId: string;
   peerId: string;
+  inviteToken?: string;
 }): SignalingChannel {
   if (import.meta.env.VITE_PTT_SIGNALING === 'local') {
     return createLocalSignaling(opts.channelId, opts.peerId);
@@ -27,6 +28,7 @@ export function createSignaling(opts: {
   return new WebSocketSignaling({
     channelId: opts.channelId,
     peerId: opts.peerId,
+    inviteToken: opts.inviteToken,
     token: import.meta.env.VITE_PTT_TOKEN,
     channelToken: import.meta.env.VITE_PTT_CHANNEL_TOKEN,
   });

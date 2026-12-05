@@ -68,9 +68,9 @@ export function RadioPage() {
     await connect(trimmed);
   };
 
-  const handleConnectChannel = (id: string) => {
+  const handleConnectChannel = (id: string, inviteToken?: string) => {
     setChannelId(id);
-    void connect(id);
+    void connect(id, inviteToken);
   };
 
   return (

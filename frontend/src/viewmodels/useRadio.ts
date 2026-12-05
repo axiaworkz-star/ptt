@@ -35,7 +35,7 @@ export interface RadioViewModel {
   readonly channelId: string | null;
   readonly error: string | null;
   readonly isSupported: boolean;
-  connect(channelId: string): Promise<void>;
+  connect(channelId: string, inviteToken?: string): Promise<void>;
   disconnect(): void;
   press(): void;
   release(): void;
@@ -135,7 +135,10 @@ function teardown(): void {
   session.chirped = false;
 }
 
-const connect = async (channelId: string): Promise<void> => {
+const connect = async (
+  channelId: string,
+  inviteToken?: string,
+): Promise<void> => {
   if (!detectSupport()) {
     useRadioStore.setState({
       connection: 'error',
@@ -167,7 +170,7 @@ const connect = async (channelId: string): Promise<void> => {
     session.inputGain = inputGain;
     const gate = createPttGate(ctx, inputGain);
     const peerId = getTabPeerId();
-    const signaling = createSignaling({ channelId, peerId });
+    const signaling = createSignaling({ channelId, peerId, inviteToken });
     const engine = createTransport(peerId, signaling);
 
     session.gate = gate;

@@ -101,6 +101,29 @@ describe('WebSocketSignaling', () => {
     signaling.close();
   });
 
+  it('includes inviteToken in the join frame when provided', () => {
+    const { socket, signaling } = createHarness({ inviteToken: 'inv-123' });
+    socket.open();
+    expect(frames(socket)).toEqual([
+      {
+        type: 'join',
+        channel: 'ch-1',
+        peer: 'peer-me',
+        inviteToken: 'inv-123',
+      },
+    ]);
+    signaling.close();
+  });
+
+  it('omits inviteToken from the join frame when not provided', () => {
+    const { socket, signaling } = createHarness();
+    socket.open();
+    const first = frames(socket)[0];
+    expect(first).toEqual({ type: 'join', channel: 'ch-1', peer: 'peer-me' });
+    expect(first).not.toHaveProperty('inviteToken');
+    signaling.close();
+  });
+
   it('sends hello instead of join when no channel is given', () => {
     const { socket, signaling } = createHarness({ channelId: undefined });
     socket.open();
