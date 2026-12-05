@@ -192,6 +192,36 @@ async fn media_ice_is_accepted_after_an_offer() {
 }
 
 #[tokio::test]
+async fn unparseable_media_ice_is_ignored() {
+    let url = spawn_server().await;
+    let (mut ws, _) = connect_async(&url).await.expect("connect");
+
+    join(&mut ws, "ch-1", "alice").await;
+    assert!(matches!(recv(&mut ws).await, ServerMessage::Joined { .. }));
+    assert!(matches!(recv(&mut ws).await, ServerMessage::IceServers { .. }));
+
+    for candidate in [
+        "candidate:1 1 udp 2122260223 8f2a-1b2c.local 54321 typ host",
+        "not-a-candidate",
+        "",
+    ] {
+        send(
+            &mut ws,
+            &ClientMessage::MediaIce {
+                candidate: candidate.into(),
+            },
+        )
+        .await;
+    }
+    send(&mut ws, &ClientMessage::ChannelsList).await;
+
+    match recv(&mut ws).await {
+        ServerMessage::Channels { .. } => {}
+        other => panic!("unparseable ICE must be ignored, got {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn media_offer_before_join_is_not_joined() {
     let url = spawn_server().await;
     let (mut ws, _) = connect_async(&url).await.expect("connect");

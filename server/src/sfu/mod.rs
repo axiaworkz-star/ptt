@@ -210,6 +210,7 @@ impl SfuActor {
         loop {
             let batch = self.router.poll_outputs();
             let local_addr = self.socket.local_addr()?;
+            let advertised_addr = self.config.advertised_addr();
 
             for transmit in batch.transmits {
                 // One socket: str0m's source is informational. Normalize an
@@ -253,7 +254,7 @@ impl SfuActor {
                 }
                 received = self.socket.recv_from(&mut buf) => {
                     let (len, source) = received?;
-                    let receive = match Receive::new(Protocol::Udp, source, local_addr, &buf[..len]) {
+                    let receive = match Receive::new(Protocol::Udp, source, advertised_addr, &buf[..len]) {
                         Ok(receive) => receive,
                         Err(_) => {
                             self.router.note_unknown_datagram();

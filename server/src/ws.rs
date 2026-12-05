@@ -439,7 +439,7 @@ impl Connection {
                     return true;
                 };
                 let Ok(candidate) = Candidate::from_sdp_string(&candidate) else {
-                    self.error(ErrorCode::MediaUnavailable, "invalid ice candidate");
+                    tracing::warn!(candidate = %candidate, "ignoring unparseable ICE candidate");
                     return true;
                 };
                 if !sfu.ice(&joined.peer, candidate) {
