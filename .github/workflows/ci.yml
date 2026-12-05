@@ -101,6 +101,9 @@ jobs:
       - name: Install Capacitor dependencies
         working-directory: mobile/capacitor
         run: npm ci
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
       - name: Build frontend
         working-directory: frontend
         run: npm run build
