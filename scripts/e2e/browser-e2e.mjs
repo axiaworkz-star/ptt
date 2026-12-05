@@ -94,6 +94,35 @@ try {
   const alertB = await b.page.locator('[role="alert"]').count();
   check('no error alert in tab A', alertA === 0);
   check('no error alert in tab B', alertB === 0);
+
+  await a.page.getByRole('button', { name: 'Disconnect' }).click();
+  await a.page.getByRole('button', { name: 'Connect' }).waitFor({ timeout: 10000 });
+  check('tab A returns to Idle after disconnect', (await statusA.innerText()).trim() === 'Idle');
+
+  let healthAfter = '';
+  for (let i = 0; i < 20; i++) {
+    healthAfter = (await (await fetch(HEALTH)).text()).trim();
+    if (healthAfter === 'n=1') break;
+    await a.page.waitForTimeout(250);
+  }
+  check('server reports 1 live socket after disconnect', healthAfter === 'n=1', healthAfter);
+
+  await a.page.getByRole('button', { name: 'Connect' }).click();
+  await statusA.getByText('Connected', { exact: true }).waitFor({ timeout: 30000 });
+  check('tab A reconnects after disconnect', true);
+  check(
+    'no error alert in tab A after reconnect',
+    (await a.page.locator('[role="alert"]').count()) === 0,
+  );
+
+  let healthReconnect = '';
+  for (let i = 0; i < 20; i++) {
+    healthReconnect = (await (await fetch(HEALTH)).text()).trim();
+    if (healthReconnect === 'n=2') break;
+    await a.page.waitForTimeout(250);
+  }
+  check('server reports 2 live sockets after reconnect', healthReconnect === 'n=2', healthReconnect);
+
   check('no page/console errors', errors.length === 0, errors);
 } catch (err) {
   failures.push(`exception: ${err.message}`);

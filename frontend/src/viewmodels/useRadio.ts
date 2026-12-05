@@ -126,6 +126,7 @@ function teardown(): void {
   session.unsubscribeSettings = null;
   session.engine?.disconnect();
   session.engine = null;
+  session.signaling?.close();
   session.signaling = null;
   session.playback?.dispose();
   session.playback = null;
