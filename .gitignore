@@ -46,3 +46,6 @@ AGENTS.md
 README.md
 # ...but keep the E2E harness docs (dev-facing, no secrets)
 !scripts/e2e/README.md
+
+# Local dev launcher (machine-specific env and paths)
+/dev.ps1
