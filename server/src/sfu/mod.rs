@@ -179,17 +179,25 @@ pub async fn spawn(
 ) -> Result<JoinHandle<Result<(), SfuError>>, SfuError> {
     let socket = UdpSocket::bind(config.media_addr).await?;
     config.media_addr = socket.local_addr()?;
-    Ok(tokio::spawn(
-        SfuActor {
+    metrics.set_sfu_alive(true);
+    let actor_metrics = Arc::clone(&metrics);
+    Ok(tokio::spawn(async move {
+        let result = SfuActor {
             config,
             socket,
             router: Router::default(),
             commands,
             events,
-            metrics,
+            metrics: actor_metrics,
         }
-        .run(),
-    ))
+        .run()
+        .await;
+        if let Err(err) = &result {
+            tracing::error!(error = %err, "sfu actor exited");
+        }
+        metrics.set_sfu_alive(false);
+        result
+    }))
 }
 
 pub struct SfuActor {
@@ -228,9 +236,20 @@ impl SfuActor {
                         "sfu transmit"
                     );
                 }
-                self.socket
+                if let Err(err) = self
+                    .socket
                     .send_to(&transmit.contents, transmit.destination)
-                    .await?;
+                    .await
+                {
+                    self.metrics.record_sfu_io_error();
+                    if self.config.debug {
+                        tracing::debug!(
+                            destination = %transmit.destination,
+                            %err,
+                            "sfu send failed"
+                        );
+                    }
+                }
             }
 
             for (peer, message) in batch.errors {
@@ -253,7 +272,15 @@ impl SfuActor {
                     }
                 }
                 received = self.socket.recv_from(&mut buf) => {
-                    let (len, source) = received?;
+                    let (len, source) = match received {
+                        Ok(received) => received,
+                        Err(err) => {
+                            self.metrics.record_sfu_io_error();
+                            tracing::warn!(%err, "sfu receive failed; continuing");
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                            continue;
+                        }
+                    };
                     let receive = match Receive::new(Protocol::Udp, source, advertised_addr, &buf[..len]) {
                         Ok(receive) => receive,
                         Err(_) => {

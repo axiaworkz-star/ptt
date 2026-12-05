@@ -222,6 +222,36 @@ async fn unparseable_media_ice_is_ignored() {
 }
 
 #[tokio::test]
+async fn media_offer_is_answered_after_leaving_and_rejoining() {
+    let url = spawn_server().await;
+    let (mut ws, _) = connect_async(&url).await.expect("connect");
+
+    join(&mut ws, "ch-1", "alice").await;
+    assert!(matches!(recv(&mut ws).await, ServerMessage::Joined { .. }));
+    assert!(matches!(recv(&mut ws).await, ServerMessage::IceServers { .. }));
+
+    let (offer, _, _) = build_offer();
+    send(&mut ws, &ClientMessage::MediaOffer { offer }).await;
+    assert!(matches!(
+        recv(&mut ws).await,
+        ServerMessage::MediaAnswer { .. }
+    ));
+
+    send(&mut ws, &ClientMessage::Leave).await;
+
+    join(&mut ws, "ch-1", "alice").await;
+    assert!(matches!(recv(&mut ws).await, ServerMessage::Joined { .. }));
+    assert!(matches!(recv(&mut ws).await, ServerMessage::IceServers { .. }));
+
+    let (offer, _, _) = build_offer();
+    send(&mut ws, &ClientMessage::MediaOffer { offer }).await;
+    match recv(&mut ws).await {
+        ServerMessage::MediaAnswer { .. } => {}
+        other => panic!("second offer after leave must be answered, got {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn media_offer_before_join_is_not_joined() {
     let url = spawn_server().await;
     let (mut ws, _) = connect_async(&url).await.expect("connect");

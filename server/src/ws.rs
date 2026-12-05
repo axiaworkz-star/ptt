@@ -421,7 +421,8 @@ impl Connection {
                 if !sfu.add_participant(&joined.peer, &joined.channel)
                     || !sfu.offer(&joined.peer, offer)
                 {
-                    self.error(ErrorCode::MediaUnavailable, "media relay is busy");
+                    tracing::warn!(peer = %joined.peer, "sfu command queue unavailable");
+                    self.error(ErrorCode::MediaUnavailable, "media relay unavailable");
                 }
                 true
             }
@@ -443,7 +444,8 @@ impl Connection {
                     return true;
                 };
                 if !sfu.ice(&joined.peer, candidate) {
-                    self.error(ErrorCode::MediaUnavailable, "media relay is busy");
+                    tracing::warn!(peer = %joined.peer, "sfu command queue unavailable");
+                    self.error(ErrorCode::MediaUnavailable, "media relay unavailable");
                 }
                 true
             }

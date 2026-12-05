@@ -18,6 +18,8 @@ pub struct Metrics {
     latency_sum_ms: AtomicU64,
     latency_count: AtomicU64,
     sfu_participants: AtomicUsize,
+    sfu_alive: AtomicUsize,
+    sfu_io_errors: AtomicU64,
     peers_active: AtomicUsize,
     channels_active: AtomicUsize,
 }
@@ -31,6 +33,8 @@ impl Default for Metrics {
             latency_sum_ms: AtomicU64::new(0),
             latency_count: AtomicU64::new(0),
             sfu_participants: AtomicUsize::new(0),
+            sfu_alive: AtomicUsize::new(0),
+            sfu_io_errors: AtomicU64::new(0),
             peers_active: AtomicUsize::new(0),
             channels_active: AtomicUsize::new(0),
         }
@@ -70,6 +74,16 @@ impl Metrics {
 
     pub fn set_sfu_participants(&self, count: usize) {
         self.sfu_participants.store(count, Ordering::Relaxed);
+    }
+
+    /// False means every offer fails until the process restarts.
+    pub fn set_sfu_alive(&self, alive: bool) {
+        self.sfu_alive.store(usize::from(alive), Ordering::Relaxed);
+    }
+
+    /// A peer closing yields ICMP port-unreachable; that must not stop the relay.
+    pub fn record_sfu_io_error(&self) {
+        self.sfu_io_errors.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn set_gauges(&self, peers: usize, channels: usize) {
@@ -116,6 +130,28 @@ impl Metrics {
             out,
             "ptt_sfu_participants {}",
             self.sfu_participants.load(Ordering::Relaxed)
+        );
+
+        let _ = writeln!(
+            out,
+            "# HELP ptt_sfu_alive Whether the SFU actor task is running (1) or exited (0)."
+        );
+        let _ = writeln!(out, "# TYPE ptt_sfu_alive gauge");
+        let _ = writeln!(
+            out,
+            "ptt_sfu_alive {}",
+            self.sfu_alive.load(Ordering::Relaxed)
+        );
+
+        let _ = writeln!(
+            out,
+            "# HELP ptt_sfu_io_errors_total Media socket send/receive errors survived by the actor."
+        );
+        let _ = writeln!(out, "# TYPE ptt_sfu_io_errors_total counter");
+        let _ = writeln!(
+            out,
+            "ptt_sfu_io_errors_total {}",
+            self.sfu_io_errors.load(Ordering::Relaxed)
         );
 
         let _ = writeln!(
@@ -216,6 +252,8 @@ mod tests {
         let metrics = Metrics::default();
         metrics.set_gauges(2, 1);
         metrics.set_sfu_participants(3);
+        metrics.set_sfu_alive(true);
+        metrics.record_sfu_io_error();
         metrics.record_forwarded(7, 140);
         metrics.record_latency_ms(7);
 
@@ -223,6 +261,8 @@ mod tests {
         assert!(body.contains("ptt_channels_active 1\n"));
         assert!(body.contains("ptt_peers_active 2\n"));
         assert!(body.contains("ptt_sfu_participants 3\n"));
+        assert!(body.contains("ptt_sfu_alive 1\n"));
+        assert!(body.contains("ptt_sfu_io_errors_total 1\n"));
         assert!(body.contains("ptt_rtp_packets_forwarded_total 7\n"));
         assert!(body.contains("ptt_rtp_bytes_forwarded_total 140\n"));
         assert!(body.contains("ptt_signal_latency_ms_bucket{le=\"10\"} 1\n"));
