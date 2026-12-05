@@ -93,7 +93,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
       - name: Install Android SDK packages
         run: |
           yes | sdkmanager --licenses > /dev/null || true
