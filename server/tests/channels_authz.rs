@@ -1,4 +1,4 @@
-use std::time::Duration;
+﻿use std::time::Duration;
 
 use axum::serve;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -67,6 +67,7 @@ async fn identify(ws: &mut Ws, peer: &str) {
             channel: format!("identity-{peer}"),
             peer: peer.into(),
             channel_token: None,
+            invite_token: None,
         },
     )
     .await;
@@ -195,6 +196,66 @@ async fn private_join_requires_matching_invite_token() {
             assert!(members.contains(&"b4".to_owned()));
         }
         other => panic!("unexpected message: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn media_join_private_channel_uses_invite_token() {
+    let url = spawn_server().await;
+    let (mut owner, _) = connect_async(&url).await.expect("connect owner");
+    let (mut guest, _) = connect_async(&url).await.expect("connect guest");
+    hello(&mut owner, "a9").await;
+    hello(&mut guest, "b9").await;
+
+    let (summary, token) = create(&mut owner, "Priv-Nine", ChannelKind::Private).await;
+    let token = token.expect("private channel returns a token");
+
+    send(
+        &mut guest,
+        &ClientMessage::Join {
+            channel: summary.id.clone(),
+            peer: "b9".into(),
+            channel_token: None,
+            invite_token: None,
+        },
+    )
+    .await;
+    assert_eq!(recv_error(&mut guest).await, ErrorCode::NotMember);
+
+    send(
+        &mut guest,
+        &ClientMessage::Join {
+            channel: summary.id.clone(),
+            peer: "b9".into(),
+            channel_token: None,
+            invite_token: Some(token),
+        },
+    )
+    .await;
+    match recv(&mut guest).await {
+        ServerMessage::Joined { channel, peer, .. } => {
+            assert_eq!(channel, summary.id);
+            assert_eq!(peer, "b9");
+        }
+        other => panic!("unexpected message: {other:?}"),
+    }
+
+    send(
+        &mut owner,
+        &ClientMessage::Join {
+            channel: summary.id.clone(),
+            peer: "a9".into(),
+            channel_token: None,
+            invite_token: None,
+        },
+    )
+    .await;
+    match recv(&mut owner).await {
+        ServerMessage::Joined { channel, peer, .. } => {
+            assert_eq!(channel, summary.id);
+            assert_eq!(peer, "a9");
+        }
+        other => panic!("owner rejoin should not need a token, got {other:?}"),
     }
 }
 
@@ -360,11 +421,12 @@ async fn failed_private_join_keeps_current_membership() {
     }
 }
 
-#[test]
-fn store_never_exposes_invite_token_or_hash() {
+#[tokio::test]
+async fn store_never_exposes_invite_token_or_hash() {
     let store = MemoryStore::new();
     let (channel, token) = store
         .create("owner", "Secret-Eight", ChannelKind::Private)
+        .await
         .expect("create");
     let token = token.expect("token");
     let hash = channel.invite_hash.expect("hash");
@@ -372,6 +434,7 @@ fn store_never_exposes_invite_token_or_hash() {
     assert_ne!(token.as_bytes(), hash.as_slice());
     let summary = store
         .list_visible_to("owner")
+        .await
         .into_iter()
         .find(|c| c.id == channel.id)
         .expect("summary");

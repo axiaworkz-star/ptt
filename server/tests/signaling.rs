@@ -49,6 +49,7 @@ async fn join(ws: &mut Ws, channel: &str, peer: &str) {
             channel: channel.into(),
             peer: peer.into(),
             channel_token: None,
+            invite_token: None,
         },
     )
     .await;
@@ -181,6 +182,7 @@ async fn bad_channel_token_is_rejected() {
             channel: "ch-1".into(),
             peer: "a".into(),
             channel_token: Some("wrong".into()),
+            invite_token: None,
         },
     )
     .await;

@@ -100,6 +100,7 @@ async fn join(ws: &mut Ws, channel: &str, peer: &str) {
         channel: channel.into(),
         peer: peer.into(),
         channel_token: None,
+        invite_token: None,
     };
     let text = serde_json::to_string(&message).expect("serialize client message");
     ws.send(Message::Text(text.into())).await.expect("send");

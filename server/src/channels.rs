@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use async_trait::async_trait;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -13,9 +14,12 @@ use thiserror::Error;
 
 use crate::protocol::{ChannelId, ChannelSummary, ErrorCode, PeerId};
 
+mod migrate;
 mod sqlite;
+mod store;
 
 pub use sqlite::SqliteStore;
+pub use store::{open_from_env, open_from_url, open_sqlite_path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -93,24 +97,25 @@ impl From<&ChannelError> for ErrorCode {
     }
 }
 
+#[async_trait]
 pub trait ChannelStore: Send + Sync + 'static {
-    fn create(
+    async fn create(
         &self,
         owner: &str,
         name: &str,
         kind: ChannelKind,
     ) -> Result<(Channel, Option<String>), ChannelError>;
-    fn get(&self, id: &str) -> Option<Channel>;
-    fn list_visible_to(&self, peer: &str) -> Vec<ChannelSummary>;
-    fn delete(&self, peer: &str, id: &str) -> Result<(), ChannelError>;
-    fn join(&self, peer: &str, id: &str, invite: Option<&str>) -> Result<(), ChannelError>;
-    fn leave(&self, peer: &str, id: &str);
-    fn is_member(&self, peer: &str, id: &str) -> bool;
-    fn members(&self, id: &str) -> Vec<PeerId>;
+    async fn get(&self, id: &str) -> Option<Channel>;
+    async fn list_visible_to(&self, peer: &str) -> Vec<ChannelSummary>;
+    async fn delete(&self, peer: &str, id: &str) -> Result<(), ChannelError>;
+    async fn join(&self, peer: &str, id: &str, invite: Option<&str>) -> Result<(), ChannelError>;
+    async fn leave(&self, peer: &str, id: &str);
+    async fn is_member(&self, peer: &str, id: &str) -> bool;
+    async fn members(&self, id: &str) -> Vec<PeerId>;
     /// True once an id has been used, including ids whose channel was deleted.
     /// The WS handler uses this to distinguish legacy ad-hoc channels from
     /// channels that were explicitly created and later removed.
-    fn was_created(&self, id: &str) -> bool;
+    async fn was_created(&self, id: &str) -> bool;
 }
 
 #[derive(Debug, Default)]
@@ -145,8 +150,9 @@ impl MemoryStore {
 
 }
 
+#[async_trait]
 impl ChannelStore for MemoryStore {
-    fn create(
+    async fn create(
         &self,
         owner: &str,
         name: &str,
@@ -189,11 +195,11 @@ impl ChannelStore for MemoryStore {
         Ok((channel, invite_token))
     }
 
-    fn get(&self, id: &str) -> Option<Channel> {
+    async fn get(&self, id: &str) -> Option<Channel> {
         self.read().channels.get(id).cloned()
     }
 
-    fn list_visible_to(&self, peer: &str) -> Vec<ChannelSummary> {
+    async fn list_visible_to(&self, peer: &str) -> Vec<ChannelSummary> {
         let inner = self.read();
         let mut summaries: Vec<ChannelSummary> = inner
             .channels
@@ -218,7 +224,7 @@ impl ChannelStore for MemoryStore {
         summaries
     }
 
-    fn delete(&self, peer: &str, id: &str) -> Result<(), ChannelError> {
+    async fn delete(&self, peer: &str, id: &str) -> Result<(), ChannelError> {
         let mut inner = self.write();
         let channel =
             inner
@@ -240,7 +246,7 @@ impl ChannelStore for MemoryStore {
         Ok(())
     }
 
-    fn join(&self, peer: &str, id: &str, invite: Option<&str>) -> Result<(), ChannelError> {
+    async fn join(&self, peer: &str, id: &str, invite: Option<&str>) -> Result<(), ChannelError> {
         let mut inner = self.write();
         let channel =
             inner
@@ -250,7 +256,11 @@ impl ChannelStore for MemoryStore {
                 .ok_or_else(|| ChannelError::ChannelNotFound {
                     channel: id.to_owned(),
                 })?;
-        if channel.kind == ChannelKind::Private {
+        let already_member = inner
+            .members
+            .get(id)
+            .is_some_and(|members| members.contains(peer));
+        if !already_member && channel.kind == ChannelKind::Private {
             let expected = channel.invite_hash.ok_or_else(|| ChannelError::NotMember {
                 channel: id.to_owned(),
             })?;
@@ -271,21 +281,21 @@ impl ChannelStore for MemoryStore {
         Ok(())
     }
 
-    fn leave(&self, peer: &str, id: &str) {
+    async fn leave(&self, peer: &str, id: &str) {
         let mut inner = self.write();
         if let Some(members) = inner.members.get_mut(id) {
             members.remove(peer);
         }
     }
 
-    fn is_member(&self, peer: &str, id: &str) -> bool {
+    async fn is_member(&self, peer: &str, id: &str) -> bool {
         self.read()
             .members
             .get(id)
             .is_some_and(|members| members.contains(peer))
     }
 
-    fn members(&self, id: &str) -> Vec<PeerId> {
+    async fn members(&self, id: &str) -> Vec<PeerId> {
         let mut members: Vec<PeerId> = self
             .read()
             .members
@@ -296,7 +306,7 @@ impl ChannelStore for MemoryStore {
         members
     }
 
-    fn was_created(&self, id: &str) -> bool {
+    async fn was_created(&self, id: &str) -> bool {
         let inner = self.read();
         inner.channels.contains_key(id) || inner.deleted.contains(id)
     }
@@ -359,33 +369,35 @@ pub(crate) fn now_ms() -> u64 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn name_is_trimmed_and_unique_case_insensitively() {
+    #[tokio::test]
+    async fn name_is_trimmed_and_unique_case_insensitively() {
         let store = MemoryStore::new();
         let (channel, _) = store
             .create("alice", "  Ops Room  ", ChannelKind::Public)
+            .await
             .expect("create");
         assert_eq!(channel.name, "Ops Room");
 
         assert_eq!(
-            store.create("bob", "ops room", ChannelKind::Public),
+            store.create("bob", "ops room", ChannelKind::Public).await,
             Err(ChannelError::ChannelExists {
                 name: "ops room".into()
             })
         );
         assert_eq!(
-            store.create("bob", "   ", ChannelKind::Public),
+            store.create("bob", "   ", ChannelKind::Public).await,
             Err(ChannelError::Forbidden {
                 reason: "channel name must be 1..=48 characters".into()
             })
         );
     }
 
-    #[test]
-    fn invite_token_is_hashed_deterministically() {
+    #[tokio::test]
+    async fn invite_token_is_hashed_deterministically() {
         let store = MemoryStore::new();
         let (channel, token) = store
             .create("alice", "Secret", ChannelKind::Private)
+            .await
             .expect("create");
         let token = token.expect("private channel has a token");
         let hash = channel.invite_hash.expect("private channel has a hash");
@@ -394,32 +406,36 @@ mod tests {
         assert!(!token.chars().any(|c| matches!(c, '=' | '+' | '/')));
         assert_ne!(token.as_bytes(), hash.as_slice());
         assert_eq!(hash_token(token.as_bytes()), hash);
-        assert_eq!(store.get(&channel.id).expect("get").invite_hash, Some(hash));
+        assert_eq!(
+            store.get(&channel.id).await.expect("get").invite_hash,
+            Some(hash)
+        );
 
         assert_eq!(
-            store.join("bob", &channel.id, Some("wrong")),
+            store.join("bob", &channel.id, Some("wrong")).await,
             Err(ChannelError::NotMember {
                 channel: channel.id.to_owned()
             })
         );
-        assert_eq!(store.join("bob", &channel.id, Some(&token)), Ok(()));
+        assert_eq!(store.join("bob", &channel.id, Some(&token)).await, Ok(()));
     }
 
-    #[test]
-    fn membership_is_idempotent() {
+    #[tokio::test]
+    async fn membership_is_idempotent() {
         let store = MemoryStore::new();
         let (channel, _) = store
             .create("alice", "Lobby", ChannelKind::Public)
+            .await
             .expect("create");
 
-        assert!(store.is_member("alice", &channel.id));
-        assert_eq!(store.join("bob", &channel.id, None), Ok(()));
-        assert_eq!(store.join("bob", &channel.id, None), Ok(()));
-        assert_eq!(store.members(&channel.id), vec!["alice", "bob"]);
+        assert!(store.is_member("alice", &channel.id).await);
+        assert_eq!(store.join("bob", &channel.id, None).await, Ok(()));
+        assert_eq!(store.join("bob", &channel.id, None).await, Ok(()));
+        assert_eq!(store.members(&channel.id).await, vec!["alice", "bob"]);
 
-        store.leave("bob", &channel.id);
-        store.leave("bob", &channel.id);
-        assert!(!store.is_member("bob", &channel.id));
-        assert_eq!(store.members(&channel.id), vec!["alice"]);
+        store.leave("bob", &channel.id).await;
+        store.leave("bob", &channel.id).await;
+        assert!(!store.is_member("bob", &channel.id).await);
+        assert_eq!(store.members(&channel.id).await, vec!["alice"]);
     }
 }

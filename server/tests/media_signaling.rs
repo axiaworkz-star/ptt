@@ -70,6 +70,7 @@ async fn join(ws: &mut Ws, channel: &str, peer: &str) {
             channel: channel.into(),
             peer: peer.into(),
             channel_token: None,
+            invite_token: None,
         },
     )
     .await;

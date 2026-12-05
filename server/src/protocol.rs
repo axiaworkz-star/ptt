@@ -1,8 +1,9 @@
 //! JSON-over-WebSocket wire protocol for the PTT signaling server.
 //!
 //! Every message is an internally tagged object: the `type` field selects the
-//! variant. All other field names are `snake_case`, with the single historical
-//! exception of `channelToken` on `join` (kept verbatim for the browser client).
+//! variant. All other field names are `snake_case`, with the historical
+//! exceptions of `channelToken` and `inviteToken` on `join` (kept verbatim for
+//! the browser client).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -48,6 +49,12 @@ pub enum ClientMessage {
         peer: String,
         #[serde(rename = "channelToken", default)]
         channel_token: Option<String>,
+        #[serde(
+            rename = "inviteToken",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        invite_token: Option<String>,
     },
     Signal {
         to: Option<String>,
@@ -174,11 +181,38 @@ mod tests {
             channel: "ch-1".into(),
             peer: "a".into(),
             channel_token: Some("abc".into()),
+            invite_token: None,
         };
         assert_eq!(
             serde_json::to_value(&msg).expect("serialize"),
             json!({"type": "join", "channel": "ch-1", "peer": "a", "channelToken": "abc"})
         );
+    }
+
+    #[test]
+    fn client_join_invite_token_wire_shape() {
+        let msg = ClientMessage::Join {
+            channel: "ch-1".into(),
+            peer: "a".into(),
+            channel_token: None,
+            invite_token: Some("inv".into()),
+        };
+        let wire = serde_json::to_value(&msg).expect("serialize");
+        assert_eq!(wire.get("inviteToken"), Some(&json!("inv")));
+
+        let parsed: ClientMessage = serde_json::from_value(wire).expect("parse");
+        assert_eq!(parsed, msg);
+
+        let none = ClientMessage::Join {
+            channel: "ch-1".into(),
+            peer: "a".into(),
+            channel_token: None,
+            invite_token: None,
+        };
+        assert!(serde_json::to_value(&none)
+            .expect("serialize")
+            .get("inviteToken")
+            .is_none());
     }
 
     #[test]

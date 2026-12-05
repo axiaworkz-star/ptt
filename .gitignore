@@ -41,11 +41,20 @@ Thumbs.db
 .env.*
 # ...but keep the committed templates (no secrets in them)
 !frontend/.env.example
+!server/.env.example
+
+# Local SQLite databases
+ptt.db*
+*.db
+*.db-wal
+*.db-shm
 PLAN.md
 AGENTS.md
 README.md
 # ...but keep the E2E harness docs (dev-facing, no secrets)
 !scripts/e2e/README.md
+# ...and the coturn run book (commands only, no secrets)
+!infra/coturn/README.md
 
 # Local dev launcher (machine-specific env and paths)
 /dev.ps1

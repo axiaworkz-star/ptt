@@ -1,4 +1,4 @@
-#![deny(unsafe_code)]
+﻿#![deny(unsafe_code)]
 
 //! PTT signaling server library — shared by the binary and integration tests.
 
@@ -21,7 +21,7 @@ use axum::{routing::get, Router};
 use tokio::sync::Mutex;
 
 use crate::auth::AuthConfig;
-use crate::channels::MemoryStore;
+use crate::channels::{ChannelStore, MemoryStore};
 use crate::metrics::Metrics;
 use crate::registry::Registry;
 use crate::sfu::session::SfuHandle;
@@ -32,7 +32,7 @@ pub struct AppState {
     pub registry: Arc<Mutex<Registry>>,
     pub auth: AuthConfig,
     pub connected: Arc<AtomicUsize>,
-    pub channels: Arc<MemoryStore>,
+    pub channels: Arc<dyn ChannelStore>,
     pub sfu: Option<SfuHandle>,
     pub turn: Option<TurnConfig>,
     pub metrics: Arc<Metrics>,
@@ -49,6 +49,11 @@ impl AppState {
             turn: None,
             metrics: Arc::new(Metrics::default()),
         }
+    }
+
+    pub fn with_channels(mut self, channels: Arc<dyn ChannelStore>) -> Self {
+        self.channels = channels;
+        self
     }
 
     pub fn with_sfu(mut self, sfu: SfuHandle) -> Self {

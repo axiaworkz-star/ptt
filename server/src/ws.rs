@@ -1,5 +1,4 @@
-//! WebSocket signaling handler: authenticate the upgrade, then relay typed
-//! client messages through the shared registry and channel store.
+﻿use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
@@ -8,11 +7,10 @@ use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::mpsc;
 
-use crate::channels::{Channel, ChannelStore, MemoryStore};
+use crate::channels::{Channel, ChannelStore};
 use crate::protocol::{ChannelSummary, ClientMessage, ErrorCode, IceServer, PeerId, ServerMessage};
 use crate::registry::Membership;
 use crate::AppState;
@@ -20,7 +18,7 @@ use str0m::change::SdpOffer;
 use str0m::Candidate;
 
 impl AppState {
-    fn channels(&self) -> Arc<MemoryStore> {
+    fn channels(&self) -> Arc<dyn ChannelStore> {
         Arc::clone(&self.channels)
     }
 }
@@ -132,11 +130,11 @@ impl Connection {
         let _ = self.tx.send(ServerMessage::error(code, message));
     }
 
-    fn membership_allowed(&self, membership: &Membership) -> bool {
+    async fn membership_allowed(&self, membership: &Membership) -> bool {
         let store = self.state.channels();
-        match store.get(&membership.channel) {
-            Some(_) => store.is_member(&membership.peer, &membership.channel),
-            None => !store.was_created(&membership.channel),
+        match store.get(&membership.channel).await {
+            Some(_) => store.is_member(&membership.peer, &membership.channel).await,
+            None => !store.was_created(&membership.channel).await,
         }
     }
 
@@ -146,7 +144,8 @@ impl Connection {
         }
         self.state
             .channels()
-            .leave(&membership.peer, &membership.channel);
+            .leave(&membership.peer, &membership.channel)
+            .await;
         let fanout = self.state.registry.lock().await.leave(membership);
         if let Some(fanout) = fanout {
             fanout.dispatch();
@@ -187,6 +186,7 @@ impl Connection {
                 channel,
                 peer,
                 channel_token,
+                invite_token,
             } => {
                 if let Err(err) = self
                     .state
@@ -203,8 +203,8 @@ impl Connection {
                 self.peer = Some(peer.clone());
 
                 let store = self.state.channels();
-                if store.get(&channel).is_some() {
-                    if let Err(err) = store.join(&peer, &channel, None) {
+                if store.get(&channel).await.is_some() {
+                    if let Err(err) = store.join(&peer, &channel, invite_token.as_deref()).await {
                         self.error(ErrorCode::from(&err), err.public_message());
                         return true;
                     }
@@ -236,7 +236,10 @@ impl Connection {
                         true
                     }
                     Err(err) => {
-                        self.state.channels().leave(&joined.peer, &joined.channel);
+                        self.state
+                            .channels()
+                            .leave(&joined.peer, &joined.channel)
+                            .await;
                         let _ = self
                             .tx
                             .send(ServerMessage::error(ErrorCode::PeerTaken, err.to_string()));
@@ -245,17 +248,17 @@ impl Connection {
                 }
             }
             ClientMessage::Signal { to, payload } => {
-                let Some(joined) = self.membership.as_ref() else {
+                let Some(joined) = self.membership.clone() else {
                     self.error(ErrorCode::NotJoined, "join a channel first");
                     return true;
                 };
-                if !self.membership_allowed(joined) {
+                if !self.membership_allowed(&joined).await {
                     self.error(ErrorCode::NotMember, "not a member of this channel");
                     return true;
                 }
                 let fanout = {
                     let registry = self.state.registry.lock().await;
-                    registry.signal(joined, to.as_deref(), payload)
+                    registry.signal(&joined, to.as_deref(), payload)
                 };
                 if let Some(fanout) = fanout {
                     fanout.dispatch();
@@ -263,11 +266,11 @@ impl Connection {
                 true
             }
             ClientMessage::Key { down } => {
-                let Some(joined) = self.membership.as_ref() else {
+                let Some(joined) = self.membership.clone() else {
                     self.error(ErrorCode::NotJoined, "join a channel first");
                     return true;
                 };
-                if !self.membership_allowed(joined) {
+                if !self.membership_allowed(&joined).await {
                     self.error(ErrorCode::NotMember, "not a member of this channel");
                     return true;
                 }
@@ -286,7 +289,7 @@ impl Connection {
                 }
                 let fanout = {
                     let registry = self.state.registry.lock().await;
-                    registry.key(joined, down)
+                    registry.key(&joined, down)
                 };
                 if let Some(fanout) = fanout {
                     fanout.dispatch();
@@ -304,7 +307,7 @@ impl Connection {
                     self.error(ErrorCode::NotJoined, "join a channel first");
                     return true;
                 };
-                let channels = self.state.channels().list_visible_to(&peer);
+                let channels = self.state.channels().list_visible_to(&peer).await;
                 let _ = self.tx.send(ServerMessage::Channels { channels });
                 true
             }
@@ -318,10 +321,10 @@ impl Connection {
                     return true;
                 };
                 let store = self.state.channels();
-                match store.create(&peer, &name, kind) {
+                match store.create(&peer, &name, kind).await {
                     Ok((channel, invite_token)) => {
                         let _ = self.tx.send(ServerMessage::ChannelCreated {
-                            channel: summary(&store, &channel),
+                            channel: summary(store.as_ref(), &channel).await,
                             invite_token,
                         });
                     }
@@ -338,7 +341,7 @@ impl Connection {
                     return true;
                 };
                 let store = self.state.channels();
-                if let Err(err) = store.join(&peer, &channel, invite_token.as_deref()) {
+                if let Err(err) = store.join(&peer, &channel, invite_token.as_deref()).await {
                     self.error(ErrorCode::from(&err), err.public_message());
                     return true;
                 }
@@ -346,12 +349,12 @@ impl Connection {
                 if let Some(previous) = self.membership.take() {
                     self.leave_peer(&previous).await;
                 }
-                let Some(created) = store.get(&channel) else {
+                let Some(created) = store.get(&channel).await else {
                     self.error(ErrorCode::ChannelNotFound, "channel not found");
                     return true;
                 };
-                let summary = summary(&store, &created);
-                let members = store.members(&channel);
+                let summary = summary(store.as_ref(), &created).await;
+                let members = store.members(&channel).await;
 
                 let joined = Membership {
                     channel: channel.clone(),
@@ -375,7 +378,7 @@ impl Connection {
                         self.membership = Some(joined);
                     }
                     Err(err) => {
-                        store.leave(&joined.peer, &joined.channel);
+                        store.leave(&joined.peer, &joined.channel).await;
                         self.error(ErrorCode::PeerTaken, err.to_string());
                     }
                 }
@@ -399,7 +402,7 @@ impl Connection {
                     self.error(ErrorCode::NotJoined, "join a channel first");
                     return true;
                 };
-                match self.state.channels().delete(&peer, &channel) {
+                match self.state.channels().delete(&peer, &channel).await {
                     Ok(()) => {
                         let _ = self.tx.send(ServerMessage::ChannelDeleted { channel });
                     }
@@ -408,11 +411,11 @@ impl Connection {
                 true
             }
             ClientMessage::MediaOffer { offer } => {
-                let Some(joined) = self.membership.as_ref() else {
+                let Some(joined) = self.membership.clone() else {
                     self.error(ErrorCode::NotJoined, "join a channel first");
                     return true;
                 };
-                if !self.membership_allowed(joined) {
+                if !self.membership_allowed(&joined).await {
                     self.error(ErrorCode::NotMember, "not a member of this channel");
                     return true;
                 }
@@ -433,11 +436,11 @@ impl Connection {
                 true
             }
             ClientMessage::MediaIce { candidate } => {
-                let Some(joined) = self.membership.as_ref() else {
+                let Some(joined) = self.membership.clone() else {
                     self.error(ErrorCode::NotJoined, "join a channel first");
                     return true;
                 };
-                if !self.membership_allowed(joined) {
+                if !self.membership_allowed(&joined).await {
                     self.error(ErrorCode::NotMember, "not a member of this channel");
                     return true;
                 }
@@ -459,12 +462,12 @@ impl Connection {
     }
 }
 
-fn summary(store: &MemoryStore, channel: &Channel) -> ChannelSummary {
+async fn summary(store: &dyn ChannelStore, channel: &Channel) -> ChannelSummary {
     ChannelSummary {
         id: channel.id.clone(),
         name: channel.name.clone(),
         kind: channel.kind,
         owner: channel.owner.clone(),
-        member_count: store.members(&channel.id).len(),
+        member_count: store.members(&channel.id).await.len(),
     }
 }

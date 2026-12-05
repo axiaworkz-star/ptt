@@ -19,7 +19,10 @@ async fn main() -> anyhow::Result<()> {
     let addr = std::env::var("PTT_SERVER_ADDR").unwrap_or_else(|_| "127.0.0.1:8443".to_string());
     let auth = AuthConfig::from_env();
 
-    let mut state = AppState::new(auth);
+    let store = tokio::task::spawn_blocking(ptt_server::channels::open_from_env)
+        .await
+        .map_err(|e| anyhow::anyhow!("channel store init failed: {e}"))??;
+    let mut state = AppState::new(auth).with_channels(store);
     let sfu = session::start(MediaConfig::from_env()?, state.registry.clone()).await?;
     state.metrics = sfu.metrics();
     state.sfu = Some(sfu);
