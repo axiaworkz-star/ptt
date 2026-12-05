@@ -1,0 +1,24 @@
+# Public / NAT overlay for coturn.
+#
+# Use this together with docker-compose.yml; it replaces the local command so
+# that loopback peers are not allowed and coturn advertises the public relay
+# address:
+#
+#   PTT_TURN_SECRET=... \
+#   PTT_TURN_EXTERNAL_IP=203.0.113.10/10.0.0.5 \
+#     docker compose -f docker-compose.yml -f docker-compose.public.yml up -d
+#
+# PTT_TURN_EXTERNAL_IP is either:
+#   - PUBLIC_IP                 when the host holds the public address directly
+#   - PUBLIC_IP/PRIVATE_IP      when the host is behind 1:1 NAT
+#
+# Both values are interpolated by Compose at parse time; the read-only
+# turnserver.conf never contains a placeholder.
+services:
+  coturn:
+    command:
+      - turnserver
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --static-auth-secret=${PTT_TURN_SECRET:?set PTT_TURN_SECRET before starting coturn}
+      - --external-ip=${PTT_TURN_EXTERNAL_IP:?set PTT_TURN_EXTERNAL_IP to PUBLIC_IP or PUBLIC_IP/PRIVATE_IP}

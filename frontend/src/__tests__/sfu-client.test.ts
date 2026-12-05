@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  createBrowserPeerConnection,
+  shouldForceRelay,
   SfuClient,
   type IceCandidateEventLike,
   type IceCandidateLike,
@@ -462,5 +464,54 @@ describe('SfuClient', () => {
     await expect(
       client.connect('ch-1', fakeStream([fakeTrack()])),
     ).rejects.toThrow(/Timed out/);
+  });
+});
+
+class RecordingPeerConnection {
+  static readonly configs: RTCConfiguration[] = [];
+
+  constructor(config: RTCConfiguration) {
+    RecordingPeerConnection.configs.push(config);
+  }
+}
+
+describe('force relay policy', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    RecordingPeerConnection.configs.length = 0;
+  });
+
+  it('defaults to all candidate gathering', () => {
+    expect(shouldForceRelay(undefined, '')).toBe(false);
+    expect(shouldForceRelay('0', '?ice=host')).toBe(false);
+  });
+
+  it('forces relay from VITE_PTT_FORCE_RELAY=1', () => {
+    expect(shouldForceRelay('1', '')).toBe(true);
+  });
+
+  it('forces relay from ?ice=relay', () => {
+    expect(shouldForceRelay(undefined, '?ice=relay')).toBe(true);
+  });
+
+  it('passes iceTransportPolicy relay into RTCPeerConnection when forced', () => {
+    vi.stubEnv('VITE_PTT_FORCE_RELAY', '1');
+    vi.stubGlobal('RTCPeerConnection', RecordingPeerConnection);
+
+    createBrowserPeerConnection({ iceServers: [] });
+
+    expect(RecordingPeerConnection.configs[0]?.iceTransportPolicy).toBe('relay');
+  });
+
+  it('leaves the production policy unchanged by default', () => {
+    vi.stubEnv('VITE_PTT_FORCE_RELAY', '');
+    vi.stubGlobal('RTCPeerConnection', RecordingPeerConnection);
+
+    createBrowserPeerConnection({ iceServers: [] });
+
+    expect(
+      RecordingPeerConnection.configs[0]?.iceTransportPolicy,
+    ).toBeUndefined();
   });
 });

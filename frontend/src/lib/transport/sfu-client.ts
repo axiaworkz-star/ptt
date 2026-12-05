@@ -118,11 +118,35 @@ function mapConnectionState(state: PeerConnectionState): ConnectionState {
   }
 }
 
+type IceTransportPolicy = NonNullable<RTCConfiguration['iceTransportPolicy']>;
+
+const RELAY_ONLY: IceTransportPolicy = 'relay';
+
+/** `VITE_PTT_FORCE_RELAY=1` or the dev-only `?ice=relay` forces TURN relay. */
+export function shouldForceRelay(
+  envValue: string | undefined,
+  search: string,
+): boolean {
+  if (envValue === '1') return true;
+  return new URLSearchParams(search).get('ice') === 'relay';
+}
+
+function browserForcesRelay(): boolean {
+  return shouldForceRelay(
+    import.meta.env.VITE_PTT_FORCE_RELAY,
+    typeof window === 'undefined' ? '' : window.location.search,
+  );
+}
+
 /** Adapts the platform RTCPeerConnection to the injectable interface. */
 export function createBrowserPeerConnection(
   config: RTCConfiguration,
 ): PeerConnectionLike {
-  const pc = new RTCPeerConnection(config);
+  const pc = new RTCPeerConnection(
+    browserForcesRelay()
+      ? { ...config, iceTransportPolicy: RELAY_ONLY }
+      : config,
+  );
   return {
     get remoteDescription() {
       const description = pc.remoteDescription;

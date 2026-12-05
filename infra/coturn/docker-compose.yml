@@ -1,12 +1,26 @@
+# Local / loopback coturn.
+#
+# The REST secret is expanded by Docker Compose before the container starts.
+# coturn never reads environment variables out of the read-only conf file, so
+# the secret is passed as a CLI flag instead of `static-auth-secret=${...}`.
+#
+#   PTT_TURN_SECRET=dev-turn-secret docker compose up -d
+#
+# `--allow-loopback-peers` is required when the SFU/media peer is on loopback
+# (the local forced-relay E2E). Do NOT expose this file as-is to the public
+# internet; use docker-compose.public.yml for that.
 services:
   coturn:
-    image: coturn/coturn:latest
+    image: coturn/coturn:4.19.2
     network_mode: host
-    environment:
-      PTT_TURN_SECRET: ${PTT_TURN_SECRET:?set PTT_TURN_SECRET before starting coturn}
     volumes:
       - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
-    command: ["turnserver", "-c", "/etc/coturn/turnserver.conf"]
+    command:
+      - turnserver
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --static-auth-secret=${PTT_TURN_SECRET:?set PTT_TURN_SECRET before starting coturn}
+      - --allow-loopback-peers
     restart: unless-stopped
 
 # Firewall: open UDP 3478 (STUN/TURN) and UDP 49152-65535 (relayed media).
