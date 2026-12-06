@@ -12,6 +12,12 @@ export const SETTINGS_STORAGE_KEY = 'ptt.settings.v1';
 export const MIN_INPUT_GAIN = 0;
 export const MAX_INPUT_GAIN = 2;
 
+/**
+ * Default global push-to-talk accelerator, in Tauri shortcut syntax.
+ * `CommandOrControl` resolves to Cmd on macOS and Ctrl elsewhere.
+ */
+export const DEFAULT_PTT_HOTKEY = 'CommandOrControl+Shift+P';
+
 export const ThemeSchema = z.enum(['dark', 'light', 'system']);
 export type Theme = z.infer<typeof ThemeSchema>;
 
@@ -21,6 +27,7 @@ export const SettingsSchema = z.object({
   soundEnabled: z.boolean().default(true),
   theme: ThemeSchema.default('dark'),
   defaultChannel: z.string().default('ch-1'),
+  pttHotkey: z.string().default(DEFAULT_PTT_HOTKEY),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -31,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
   soundEnabled: true,
   theme: 'dark',
   defaultChannel: 'ch-1',
+  pttHotkey: DEFAULT_PTT_HOTKEY,
 };
 
 /** Clamp a raw gain into the allowed 0..2 range (non-finite -> default). */
@@ -39,6 +47,15 @@ export function clampInputGain(value: number): number {
     return DEFAULT_SETTINGS.inputGain;
   }
   return Math.min(MAX_INPUT_GAIN, Math.max(MIN_INPUT_GAIN, value));
+}
+
+/**
+ * Trim a push-to-talk accelerator and fall back to the default when the
+ * caller supplies nothing usable (empty or whitespace-only).
+ */
+export function normalizePttHotkey(value: string): string {
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : DEFAULT_PTT_HOTKEY;
 }
 
 export interface SettingsStorage {
@@ -122,6 +139,10 @@ export function saveSettings(
       patch.inputGain !== undefined
         ? clampInputGain(patch.inputGain)
         : current.inputGain,
+    pttHotkey:
+      patch.pttHotkey !== undefined
+        ? normalizePttHotkey(patch.pttHotkey)
+        : current.pttHotkey,
   };
   const parsed = SettingsSchema.safeParse(candidate);
   const next = parsed.success ? parsed.data : { ...DEFAULT_SETTINGS };

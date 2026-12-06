@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  DEFAULT_PTT_HOTKEY,
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
   clampInputGain,
   configureSettingsStorage,
   createMemoryStorage,
   loadSettings,
+  normalizePttHotkey,
   parseSettings,
   saveSettings,
 } from '../lib/settings';
@@ -26,6 +28,7 @@ describe('settings defaults', () => {
       soundEnabled: true,
       theme: 'dark',
       defaultChannel: 'ch-1',
+      pttHotkey: DEFAULT_PTT_HOTKEY,
     });
   });
 
@@ -80,6 +83,24 @@ describe('save/load round trip', () => {
     if (raw !== null) {
       expect(JSON.parse(raw)).toMatchObject({ theme: 'light', inputGain: 1.25 });
     }
+  });
+});
+
+describe('ptt hotkey normalization', () => {
+  it('trims surrounding whitespace', () => {
+    expect(normalizePttHotkey('  Control+Space  ')).toBe('Control+Space');
+  });
+
+  it('falls back to the default for empty or whitespace-only input', () => {
+    expect(normalizePttHotkey('')).toBe(DEFAULT_PTT_HOTKEY);
+    expect(normalizePttHotkey('   ')).toBe(DEFAULT_PTT_HOTKEY);
+  });
+
+  it('applies the default when a stored hotkey is blank', () => {
+    expect(parseSettings({}).pttHotkey).toBe(DEFAULT_PTT_HOTKEY);
+    expect(saveSettings({ pttHotkey: '   ' }, storage).pttHotkey).toBe(
+      DEFAULT_PTT_HOTKEY,
+    );
   });
 });
 

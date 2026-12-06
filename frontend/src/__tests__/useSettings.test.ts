@@ -52,6 +52,16 @@ describe('useSettingsStore setters', () => {
     expect(loadSettings().theme).toBe('light');
   });
 
+  it('persists the push-to-talk hotkey and normalizes blank input', () => {
+    state().setPttHotkey('Control+Space');
+    expect(state().settings.pttHotkey).toBe('Control+Space');
+    expect(loadSettings().pttHotkey).toBe('Control+Space');
+
+    state().setPttHotkey('   ');
+    expect(state().settings.pttHotkey).toBe(DEFAULT_SETTINGS.pttHotkey);
+    expect(loadSettings().pttHotkey).toBe(DEFAULT_SETTINGS.pttHotkey);
+  });
+
   it('does not throw when document is absent (node environment)', () => {
     expect(typeof document).toBe('undefined');
     expect(() => state().setTheme('system')).not.toThrow();

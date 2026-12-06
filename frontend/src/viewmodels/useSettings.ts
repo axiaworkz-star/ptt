@@ -11,6 +11,7 @@ import {
   DEFAULT_SETTINGS,
   clampInputGain,
   loadSettings,
+  normalizePttHotkey,
   saveSettings,
 } from '../lib/settings';
 import type { Settings, Theme } from '../lib/settings';
@@ -22,6 +23,7 @@ export interface SettingsViewModel {
   setSoundEnabled(value: boolean): void;
   setTheme(value: Theme): void;
   setDefaultChannel(value: string): void;
+  setPttHotkey(value: string): void;
   reset(): void;
 }
 
@@ -68,6 +70,9 @@ export const useSettingsStore = create<SettingsViewModel>()((set) => ({
   },
   setDefaultChannel: (value) => {
     set({ settings: saveSettings({ defaultChannel: value }) });
+  },
+  setPttHotkey: (value) => {
+    set({ settings: saveSettings({ pttHotkey: normalizePttHotkey(value) }) });
   },
   reset: () => {
     const next = saveSettings({ ...DEFAULT_SETTINGS });

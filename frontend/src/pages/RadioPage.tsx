@@ -5,6 +5,7 @@ import { useChannels } from '../viewmodels/useChannels';
 import { useSettingsStore } from '../viewmodels/useSettings';
 import { createControlSignaling } from '../lib/transport';
 import { getTabPeerId } from '../lib/transport/peer-id';
+import { registerPttHotkey } from '../lib/desktop/hotkey';
 import { ChannelList } from '../components/ChannelList';
 import { PTTButton } from '../components/PTTButton';
 import { StatusPill } from '../components/StatusPill';
@@ -35,6 +36,8 @@ export function RadioPage() {
     () => useSettingsStore.getState().settings.defaultChannel || 'ch-1',
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const pttHotkey = useSettingsStore((state) => state.settings.pttHotkey);
+  const [hotkeyError, setHotkeyError] = useState<string | null>(null);
 
   const isConnecting = connection === 'connecting';
   const isConnected = connection === 'connected';
@@ -56,6 +59,46 @@ export function RadioPage() {
       }
     };
   }, [isConnected, getSignaling, attachTransport, list]);
+
+  useEffect(() => {
+    let active = true;
+    let dispose: (() => Promise<void>) | null = null;
+
+    registerPttHotkey(pttHotkey, (event) => {
+      if (event === 'pressed') {
+        press();
+        return;
+      }
+      release();
+    })
+      .then((cleanup) => {
+        if (!active) {
+          void cleanup().catch(() => undefined);
+          return;
+        }
+        dispose = cleanup;
+        setHotkeyError(null);
+      })
+      .catch((cause: unknown) => {
+        if (!active) {
+          return;
+        }
+        const message =
+          cause instanceof Error
+            ? cause.message
+            : typeof cause === 'string' && cause.trim().length > 0
+              ? cause
+              : 'Failed to register the push-to-talk hotkey.';
+        setHotkeyError(message);
+      });
+
+    return () => {
+      active = false;
+      if (dispose !== null) {
+        void dispose().catch(() => undefined);
+      }
+    };
+  }, [pttHotkey, press, release]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -207,7 +250,7 @@ export function RadioPage() {
 
       {settingsOpen ? (
         <Suspense fallback={null}>
-          <SettingsDialog open onOpenChange={setSettingsOpen} />
+          <SettingsDialog open onOpenChange={setSettingsOpen} hotkeyError={hotkeyError} />
         </Suspense>
       ) : null}
     </div>

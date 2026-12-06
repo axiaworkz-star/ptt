@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { listAudioInputs, subscribeDeviceChange } from '../lib/audio/devices';
+import { DEFAULT_PTT_HOTKEY, normalizePttHotkey } from '../lib/settings';
 import { useSettings } from '../viewmodels/useSettings';
 import { Button } from './ui/button';
 import {
@@ -25,6 +26,7 @@ import { Separator } from './ui/separator';
 interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  hotkeyError?: string | null;
 }
 
 const DEFAULT_DEVICE_VALUE = 'default';
@@ -42,16 +44,18 @@ function uniqueInputs(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
   });
 }
 
-export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
+export function SettingsDialog({ open, onOpenChange, hotkeyError }: SettingsDialogProps) {
   const {
     settings,
     setInputGain,
     setInputDeviceId,
     setSoundEnabled,
     setDefaultChannel,
+    setPttHotkey,
     reset,
   } = useSettings();
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [hotkeyDraft, setHotkeyDraft] = useState(settings.pttHotkey);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,13 +85,19 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const gainPercent = Math.round(settings.inputGain * 100);
   const selectedDevice = settings.inputDeviceId ?? DEFAULT_DEVICE_VALUE;
 
+  const applyHotkey = (): void => {
+    const normalized = normalizePttHotkey(hotkeyDraft);
+    setHotkeyDraft(normalized);
+    setPttHotkey(normalized);
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md border border-white/10 bg-neutral-900/90 text-neutral-100 backdrop-blur-xl sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-neutral-100">Settings</DialogTitle>
           <DialogDescription className="text-neutral-400">
-            Audio, sound, and the channel you join by default.
+            Audio, sound, your default channel, and the push-to-talk shortcut.
           </DialogDescription>
         </DialogHeader>
 
@@ -201,13 +211,63 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               />
             </div>
           </section>
+
+          <Separator className="bg-white/10" />
+
+          <section className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+              Push to talk
+            </h3>
+            <div className="space-y-2">
+              <Label htmlFor="settings-ptt-hotkey" className="text-neutral-200">
+                Global shortcut
+              </Label>
+              <div className="flex gap-2">
+                <Input
+                  id="settings-ptt-hotkey"
+                  value={hotkeyDraft}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="CommandOrControl+Shift+P"
+                  aria-invalid={hotkeyError ? true : undefined}
+                  aria-describedby="settings-ptt-hotkey-help"
+                  className="border-neutral-700 bg-neutral-950 font-mono text-neutral-100 placeholder:text-neutral-500"
+                  onChange={(event) => setHotkeyDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      applyHotkey();
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  onClick={applyHotkey}
+                  className="bg-emerald-500 text-neutral-950 hover:bg-emerald-400"
+                >
+                  Apply
+                </Button>
+              </div>
+              <p id="settings-ptt-hotkey-help" className="text-xs text-neutral-500">
+                Use Tauri shortcut syntax such as CommandOrControl+Shift+P.
+              </p>
+              {hotkeyError ? (
+                <p role="alert" className="text-xs text-red-300">
+                  {hotkeyError}
+                </p>
+              ) : null}
+            </div>
+          </section>
         </div>
 
         <DialogFooter className="-mx-4 -mb-4 rounded-b-xl border-t border-white/10 bg-neutral-950/60 p-4">
           <Button
             type="button"
             variant="outline"
-            onClick={reset}
+            onClick={() => {
+              reset();
+              setHotkeyDraft(DEFAULT_PTT_HOTKEY);
+            }}
             className="border-neutral-700 bg-neutral-950 text-neutral-200"
           >
             Reset
