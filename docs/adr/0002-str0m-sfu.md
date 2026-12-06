@@ -28,9 +28,9 @@ Implement the SFU in `server/src/sfu/` on `str0m` 0.26.0. One UDP socket is shar
 participants; the SFU actor is the single owner of every `Rtc`. WS handlers talk to it over
 an `mpsc` command channel; no `Rtc` is shared across tasks.
 
-Every signature below was read from the vendored crate source at
+Every signature below was read from the vendored crate source under
 `$CARGO_HOME/registry/src/index.crates.io-1949cf8c6b5b557f/str0m-0.26.0/`
-(and `str0m-proto-0.8.0\` where noted). Nothing here is from memory.
+(and `str0m-proto-0.8.0/` where noted). Nothing here is from memory.
 
 ### Verified API
 
