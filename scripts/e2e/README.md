@@ -69,7 +69,8 @@ docker compose up -d
 ```
 
 Docker Desktop for Windows does not support `network_mode: host`; run coturn on
-a Linux host, Linux CI, or a Linux VM.
+a Linux host, Linux CI, or a Linux VM. For a WSL2-native coturn runbook, see
+[`infra/coturn/README.md#windows-without-docker-desktop-wsl2-native-coturn`](../../infra/coturn/README.md#windows-without-docker-desktop-wsl2-native-coturn).
 
 Start the server with the **same** secret and a loopback TURN URL:
 

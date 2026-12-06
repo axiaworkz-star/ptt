@@ -128,3 +128,69 @@ TURN relay, and asserts the server forwards RTP.
 Docker Desktop for Windows does not support `network_mode: host`, which this
 configuration requires. Run coturn on a Linux host, in Linux CI, or in a Linux
 VM. The config files themselves are platform-independent.
+
+## Windows without Docker Desktop: WSL2 native coturn
+
+The smallest local alternative is to run coturn **natively inside WSL2** and
+run the whole forced-relay harness inside the same Linux environment. Do not
+try to use `docker-compose.yml` here; it depends on Linux host networking.
+
+Install a distro and enable systemd once:
+
+```powershell
+wsl --install -d Ubuntu
+```
+
+In `/etc/wsl.conf` inside the distro:
+
+```ini
+[boot]
+systemd=true
+```
+
+Then `wsl --shutdown` and reopen the distro. Install coturn and run it with the
+repo config plus the same REST secret the server uses:
+
+```sh
+sudo apt update
+sudo apt install -y coturn
+sudo turnserver \
+  -c /mnt/e/opc/ptt/infra/coturn/turnserver.conf \
+  --static-auth-secret=dev-turn-secret \
+  --allow-loopback-peers \
+  --log-file=stdout
+```
+
+`--allow-loopback-peers` is required for the loopback E2E. `turnserver.conf`
+deliberately contains no secret, so pass `--static-auth-secret` on the command
+line (or use a root-owned `/etc/turnserver.conf`).
+
+Install the harness toolchain inside the distro (Node, Rust, and Chromium's
+Linux system libraries), then run the whole forced-relay flow there:
+
+```sh
+cd /mnt/e/opc/ptt/frontend
+npm install
+npx playwright install --with-deps chromium
+```
+
+Run the Rust server, frontend, and Playwright Chromium **inside WSL2** so they
+all share the Linux loopback interface:
+
+```sh
+cd /mnt/e/opc/ptt/server
+export PTT_TURN_SECRET=dev-turn-secret
+export PTT_TURN_URLS='turn:127.0.0.1:3478?transport=udp'
+# ...plus PTT_SIGNAL_TOKEN / PTT_CHANNEL_TOKENS / PTT_SERVER_ADDR
+cargo run --release
+```
+
+Keep the normal `turn-e2e.mjs` frontend/server env from
+[`scripts/e2e/README.md`](../../scripts/e2e/README.md) and run `npm run turn`
+from inside WSL2.
+
+If the browser must stay on Windows, default WSL2 NAT only forwards selected
+TCP ports; TURN needs UDP `3478` and the relay range `49152-65535`. Use WSL2
+mirrored networking (`networkingMode=mirrored` in `.wslconfig`), a bridged Linux
+VM, a separate Linux host, or a Linux CI runner instead. Running the whole
+harness inside WSL2 avoids that forwarding problem entirely.
